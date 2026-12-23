@@ -9,18 +9,33 @@ use std::{
 
 use aya::{
     maps::{HashMap as BpfHashMap, MapData, RingBuf},
-    programs::FExit,
-    Btf, Ebpf,
+    programs::{BtfTracePoint, FExit, ProgramError},
+    Btf, BtfError, Ebpf,
 };
 
 use crate::{address, Deltas, Record};
 
 static PROGRAM: &[u8] = aya::include_bytes_aligned!(concat!(env!("OUT_DIR"), "/meter.bpf.o"));
 
+/// (program on a tracepoint, tracepoint, program and function for a kernel
+/// without that tracepoint)
+const TCP: &[(&str, &str, &str, &str)] = &[
+    (
+        "tcp_send_traced",
+        "sock_send_length",
+        "tcp_send",
+        "tcp_sendmsg",
+    ),
+    (
+        "tcp_recv_traced",
+        "sock_recv_length",
+        "tcp_recv",
+        "tcp_recvmsg",
+    ),
+];
+
 /// (program in meter.bpf.c, kernel function)
 const HOOKS: &[(&str, &str)] = &[
-    ("tcp_send", "tcp_sendmsg"),
-    ("tcp_recv", "tcp_recvmsg"),
     ("tcp_splice", "tcp_splice_read"),
     ("udp_send", "udp_sendmsg"),
     ("udp6_send", "udpv6_sendmsg"),
@@ -70,6 +85,40 @@ fn other(e: impl std::error::Error) -> io::Error {
     io::Error::other(text)
 }
 
+fn missing(name: &str) -> io::Error {
+    io::Error::other(format!("program {name} is missing"))
+}
+
+/// Attaches to a kernel tracepoint. `false` means this kernel does not have it.
+fn trace(ebpf: &mut Ebpf, btf: &Btf, name: &str, tracepoint: &str) -> io::Result<bool> {
+    let program: &mut BtfTracePoint = ebpf
+        .program_mut(name)
+        .ok_or_else(|| missing(name))?
+        .try_into()
+        .map_err(other)?;
+    let fail = |e: ProgramError| io::Error::other(format!("{tracepoint}: {}", other(e)));
+    match program.load(tracepoint, btf) {
+        Ok(()) => {}
+        Err(ProgramError::Btf(BtfError::UnknownBtfTypeName { .. })) => return Ok(false),
+        Err(e) => return Err(fail(e)),
+    }
+    program.attach().map_err(fail)?;
+    Ok(true)
+}
+
+/// Attaches to the return of a kernel function.
+fn hook(ebpf: &mut Ebpf, btf: &Btf, name: &str, function: &str) -> io::Result<()> {
+    let program: &mut FExit = ebpf
+        .program_mut(name)
+        .ok_or_else(|| missing(name))?
+        .try_into()
+        .map_err(other)?;
+    let fail = |e: ProgramError| io::Error::other(format!("{function}: {}", other(e)));
+    program.load(function, btf).map_err(fail)?;
+    program.attach().map_err(fail)?;
+    Ok(())
+}
+
 fn exe_of(pid: u32) -> Option<String> {
     let path = std::fs::read_link(format!("/proc/{pid}/exe")).ok()?;
     let path = path.to_string_lossy();
@@ -100,18 +149,13 @@ impl Monitor {
     pub fn start() -> io::Result<Self> {
         let btf = Btf::from_sys_fs().map_err(other)?;
         let mut ebpf = Ebpf::load(PROGRAM).map_err(other)?;
+        for &(traced, tracepoint, name, function) in TCP {
+            if !trace(&mut ebpf, &btf, traced, tracepoint)? {
+                hook(&mut ebpf, &btf, name, function)?;
+            }
+        }
         for &(name, function) in HOOKS {
-            let program: &mut FExit = ebpf
-                .program_mut(name)
-                .ok_or_else(|| io::Error::other(format!("program {name} is missing")))?
-                .try_into()
-                .map_err(other)?;
-            program
-                .load(function, &btf)
-                .map_err(|e| io::Error::other(format!("{function}: {}", other(e))))?;
-            program
-                .attach()
-                .map_err(|e| io::Error::other(format!("{function}: {}", other(e))))?;
+            hook(&mut ebpf, &btf, name, function)?;
         }
         let map = |ebpf: &mut Ebpf, name: &str| {
             ebpf.take_map(name)

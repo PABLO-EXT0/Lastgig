@@ -75,10 +75,11 @@ fn system() -> String {
         .find_map(|l| l.strip_prefix("PRETTY_NAME="))
         .map_or_else(|| "unknown".into(), |v| v.trim_matches('"').to_owned());
     format!(
-        "system: {distro}, kernel {}, {}, tool {}\n",
+        "system: {distro}, kernel {}, {}, tool {}, commit {}\n",
         read("/proc/sys/kernel/osrelease").trim(),
         env::consts::ARCH,
         env!("CARGO_PKG_VERSION"),
+        env!("LASTGIG_COMMIT"),
     )
 }
 

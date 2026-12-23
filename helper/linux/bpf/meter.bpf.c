@@ -20,6 +20,8 @@ typedef unsigned long long u64;
 #define BPF_NOEXIST 1
 #define AF_INET 2
 #define AF_INET6 10
+#define SOCK_STREAM 1
+#define IPPROTO_TCP 6
 #define MSG_PEEK 0x2
 #define MSG_ERRQUEUE 0x2000
 
@@ -43,6 +45,8 @@ struct sock_common {
 };
 struct sock {
 	struct sock_common __sk_common;
+	u16 sk_type;
+	u16 sk_protocol;
 };
 struct socket {
 	struct sock *sk;
@@ -140,6 +144,44 @@ static __attribute__((always_inline)) int returned(void *ctx)
 	if (bpf_get_func_ret(ctx, &value))
 		return 0;
 	return (int)value;
+}
+
+// TCP is counted at the socket layer, on a tracepoint. A compiler can copy
+// tcp_sendmsg into its callers (CachyOS kernels, built with Clang LTO and
+// AutoFDO, do), and a hook on the function then sees nothing. A tracepoint is
+// part of every such copy. These two exist since Linux 6.3; older kernels use
+// the function hooks further down.
+static __attribute__((always_inline)) int tcp_socket(struct sock *sk, struct key *k)
+{
+	if (sk->sk_type != SOCK_STREAM || sk->sk_protocol != IPPROTO_TCP)
+		return 0;
+	sock_address(sk, k);
+	return 1;
+}
+
+// (struct sock *sk, int ret, int flags)
+SEC("tp_btf/sock_send_length")
+int tcp_send_traced(u64 *ctx)
+{
+	int n = (int)ctx[1];
+	struct key k = {};
+
+	if (n > 0 && tcp_socket((struct sock *)ctx[0], &k))
+		add(&k, n, 0);
+	return 0;
+}
+
+SEC("tp_btf/sock_recv_length")
+int tcp_recv_traced(u64 *ctx)
+{
+	int n = (int)ctx[1];
+	int flags = (int)ctx[2];
+	struct key k = {};
+
+	if (n > 0 && !(flags & (MSG_PEEK | MSG_ERRQUEUE)) &&
+	    tcp_socket((struct sock *)ctx[0], &k))
+		add(&k, 0, n);
+	return 0;
 }
 
 // (struct sock *sk, struct msghdr *msg, size_t size)

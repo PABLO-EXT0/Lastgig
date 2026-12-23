@@ -3,7 +3,33 @@
 
 use std::{env, path::PathBuf, process::Command};
 
+fn git(args: &[&str]) -> Option<String> {
+    let out = Command::new("git").args(args).output().ok()?;
+    let text = String::from_utf8(out.stdout).ok()?;
+    let text = text.trim();
+    (out.status.success() && !text.is_empty()).then(|| text.to_owned())
+}
+
+/// The commit being built, which the measuring test writes into its result.
+fn commit() {
+    println!("cargo:rerun-if-env-changed=GITHUB_SHA");
+    // This log grows with every commit and checkout.
+    if let Some(log) = git(&["rev-parse", "--git-path", "logs/HEAD"]) {
+        if PathBuf::from(&log).exists() {
+            println!("cargo:rerun-if-changed={log}");
+        }
+    }
+    let commit = git(&["rev-parse", "HEAD"])
+        .or_else(|| env::var("GITHUB_SHA").ok())
+        .map_or_else(
+            || "unknown".into(),
+            |c| c.chars().take(12).collect::<String>(),
+        );
+    println!("cargo:rustc-env=LASTGIG_COMMIT={commit}");
+}
+
 fn main() {
+    commit();
     println!("cargo:rerun-if-changed=bpf/meter.bpf.c");
     println!("cargo:rerun-if-env-changed=CLANG");
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("linux") {
