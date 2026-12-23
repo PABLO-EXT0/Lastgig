@@ -1,5 +1,6 @@
 //! Lastgig: the app window.
 
+mod check;
 mod commands;
 mod engine;
 #[cfg(test)]
@@ -16,7 +17,8 @@ use std::time::Duration;
 use tauri::Manager;
 
 use engine::{Engine, Role};
-use source::{NoHelper, PcSource};
+#[cfg(desktop)]
+use source::{Helper, PcSource};
 
 /// Tried first, so the phone's stored address stays right after a restart.
 const PORT: u16 = 47615;
@@ -57,13 +59,33 @@ fn listen(engine: Arc<Engine>) -> Result<(), String> {
     Ok(())
 }
 
-fn measure(engine: Arc<Engine>, mut source: impl PcSource + 'static) {
-    std::thread::spawn(move || loop {
-        if let Err(e) = engine.measure(&mut source) {
-            eprintln!("Lastgig could not count: {e}");
+#[cfg(desktop)]
+fn measure(app: tauri::AppHandle, engine: Arc<Engine>, mut source: impl PcSource + 'static) {
+    std::thread::spawn(move || {
+        let mut ruled = std::time::Instant::now();
+        loop {
+            if let Err(e) = engine.measure(&mut source) {
+                eprintln!("Lastgig could not count: {e}");
+            }
+            if ruled.elapsed() >= Duration::from_secs(2) {
+                ruled = std::time::Instant::now();
+                match engine.check_rules() {
+                    Ok(true) => attention(&app),
+                    Ok(false) => {}
+                    Err(e) => eprintln!("Lastgig could not apply the rules: {e}"),
+                }
+            }
+            std::thread::sleep(Duration::from_millis(500));
         }
-        std::thread::sleep(Duration::from_secs(1));
     });
+}
+
+/// Draws the eye to the window when there is a new warning.
+#[cfg(desktop)]
+fn attention(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.request_user_attention(Some(tauri::UserAttentionType::Informational));
+    }
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -83,7 +105,12 @@ pub fn run() {
                 if let Err(e) = listen(engine.clone()) {
                     eprintln!("Lastgig cannot listen for the phone: {e}");
                 }
-                measure(engine, NoHelper);
+                #[cfg(desktop)]
+                measure(
+                    app.handle().clone(),
+                    engine,
+                    Helper::start(lastgig_helper_proto::Client::connect),
+                );
             }
             Ok(())
         })
@@ -98,6 +125,13 @@ pub fn run() {
             commands::remove_device,
             commands::pair_with,
             commands::sync_now,
+            commands::pause_app,
+            commands::resume_app,
+            commands::resume_all,
+            commands::dismiss_notice,
+            commands::check_start,
+            commands::check_stop,
+            commands::check_reset,
         ])
         .run(tauri::generate_context!())
         .expect("Lastgig could not start");

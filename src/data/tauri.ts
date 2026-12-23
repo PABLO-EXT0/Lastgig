@@ -1,7 +1,8 @@
 /** `QuotaData` over the Rust core, and on the phone over Android's totals. */
 import { invoke as tauriInvoke } from "@tauri-apps/api/core";
 import * as scanner from "@tauri-apps/plugin-barcode-scanner";
-import type { AppInfo, Device, DeviceState, PairedState, ProviderResult, QuotaData, Rules, Snapshot, Usage } from "./types";
+import { helperHelp, notStarted, type Helper } from "./helper";
+import type { AppInfo, Device, DeviceState, FileCheck, Notice, PairedState, ProviderResult, QuotaData, Rules, Snapshot, Usage } from "./types";
 
 const GB = 1e9;
 const ANDROID = "plugin:lastgig-android|";
@@ -28,7 +29,25 @@ interface CoreApp {
   bytes: number;
   home_bytes: number;
   bytes_per_sec: number;
+  paused?: PauseReason | null;
 }
+
+type PauseReason = "manual" | "big_download" | "near_the_end";
+type AppKey = { device: Device; app_id: string };
+
+type Alert =
+  | { kind: "low_data"; threshold_bytes: number; left_bytes: number }
+  | { kind: "daily_share"; share_bytes: number; today_bytes: number }
+  | { kind: "big_download"; app: AppKey; app_name: string; bytes: number };
+
+interface Outcome {
+  local_bytes: number;
+  leak_bytes: number;
+  leaks: { app: AppKey; name: string; bytes: number }[];
+  complete: boolean;
+}
+
+type CoreCheck = { phase: "idle" } | ({ phase: "run"; waiting: boolean } & Outcome) | ({ phase: "done" } & Outcome);
 
 /** What the `view` command returns. */
 export interface View {
@@ -56,6 +75,26 @@ export interface View {
   other_current: boolean;
   devices: { key: string; name: string }[];
   synced_at: number;
+  /** PC only; null until the first look. */
+  helper?: Helper | null;
+  notices?: { id: number; alert: Alert }[];
+  check?: CoreCheck;
+  app_path?: string | null;
+}
+
+/** The Android plugin's answer about pausing. */
+interface PauseStatus {
+  outcome: "on" | "off" | "otherVpn" | "denied";
+  paused: string[];
+  otherVpn: boolean;
+  endedBy?: "revoked" | "destroyed" | "failed";
+}
+
+/** The phone side of pausing, as far as the screens need it. */
+export interface PhoneState {
+  paused: string[];
+  /** Apps with a launcher icon, which are the ones offered. */
+  pausable: { package: string; label: string }[];
 }
 
 interface Row {
@@ -106,54 +145,137 @@ const EMPTY_RULES: Rules = {
   autoPause: false, autoAtGb: 10, allowed: [], pausePhone: false,
 };
 
+const NO_FEATURES = { acts: false, pausePhone: false, check: false, bigGuard: false, router: false, metered: false };
+
 /** What the screens show before the core has answered, or when it can't. */
 function nothing(measuring: "none" | "stopped"): Snapshot {
   return {
     measuring, reading: null, sample: false, plan: null, apps: [], canPause: false, rules: EMPTY_RULES,
     metered: { linux: false, windows: false, android: false },
     devices: { pc: "stopped", phone: "not-paired" }, router: "unasked", check: { phase: "idle" },
-    features: { acts: false, pausePhone: false, check: false, router: false, metered: false },
+    features: NO_FEATURES,
   };
 }
 
-export function toSnapshot(v: View, link: PairedState, needsPermission = false, unread = false): Snapshot {
+/** A program's full path; the helper cannot pause anything else. */
+const isPath = (id: string) => /[\\/]/.test(id);
+
+const WHY: Record<PauseReason, string> = {
+  manual: "No internet, home network still works",
+  big_download: "Paused after a big download",
+  near_the_end: "Paused to save the last gigabytes",
+};
+
+function toCheck(c: CoreCheck | undefined): FileCheck {
+  if (!c || c.phase === "idle") return { phase: "idle" };
+  const localGb = c.local_bytes / GB;
+  const leakGb = c.leak_bytes / GB;
+  if (c.phase === "run") return { phase: c.waiting ? "waiting" : "run", localGb, leakGb };
+  const leaks = c.leaks.map((l) => ({ appId: appKey(l.app), name: l.name, device: l.app.device, gb: l.bytes / GB }));
+  return { phase: "done", localGb, leakGb, leaks, complete: c.complete };
+}
+
+const gbText = (bytes: number) => (bytes / GB).toFixed(1);
+
+function toNotice({ id, alert }: { id: number; alert: Alert }, helper: Helper | null | undefined): Notice {
+  const ok = { label: "Got it", act: "dismiss" as const };
+  if (alert.kind === "low_data")
+    return { id: String(id), text: `${gbText(alert.left_bytes)} GB left. You asked to be told at ${gbText(alert.threshold_bytes)} GB.`, actions: [ok] };
+  if (alert.kind === "daily_share")
+    return { id: String(id), text: `Today has used ${gbText(alert.today_bytes)} GB, more than its share of ${gbText(alert.share_bytes)} GB.`, actions: [ok] };
+  const paused = helper?.paused.includes(alert.app.app_id);
+  const failed = helper?.not_paused.find(([app]) => app === alert.app.app_id);
+  const state = paused ? "so it is paused" : failed || !helper?.connected ? `but it could not be paused${failed ? ` (${failed[1]})` : ""}` : "and is being paused";
+  return {
+    id: String(id),
+    text: `${alert.app_name} downloaded ${gbText(alert.bytes)} GB in an hour, ${state}.`,
+    actions: [{ label: "Let it continue", act: "resume" }, { label: paused ? "Keep it paused" : "Got it", act: "dismiss" }],
+  };
+}
+
+export function toSnapshot(v: View, link: PairedState, needsPermission = false, unread = false, phone: PhoneState = { paused: [], pausable: [] }): Snapshot {
   // A phone that just lost access, or couldn't be read, is not measuring.
   const measuring = v.measuring && !needsPermission && !unread;
   const current: Record<Device, boolean> = v.role === "pc"
     ? { pc: measuring, phone: v.other_current }
     : { phone: measuring, pc: v.other_current };
+  const helper = v.role === "pc" ? v.helper : null;
+  const canPause = v.role === "phone" || (!!helper?.connected && !helper.pause_error);
+  const pausable = new Set(phone.pausable.map((p) => p.package));
+
+  /** What can be done with an app here, and whether it is in fact cut off. */
+  function door(a: CoreApp): Pick<AppInfo, "paused" | "pausable" | "pending" | "note"> {
+    const { device, app_id } = a.app;
+    if (device !== v.role) return { paused: false, pausable: false };
+    if (device === "phone") {
+      const paused = phone.paused.includes(app_id);
+      return { paused, pausable: paused || pausable.has(app_id) };
+    }
+    const paused = !!helper?.paused.includes(app_id);
+    const info = { paused, pausable: isPath(app_id), pending: false, note: undefined as string | undefined };
+    if (!a.paused) return info;
+    if (paused) return { ...info, note: WHY[a.paused] };
+    const failed = helper?.not_paused.find(([app]) => app === app_id);
+    const note = !helper?.connected ? "Not paused: the helper isn’t running"
+      : failed ? `Still has internet: ${failed[1]}`
+      : helper.pause_error ? "Still has internet: pausing isn’t available" : "Pausing…";
+    return { ...info, pending: true, note };
+  }
+
   const apps: AppInfo[] = [];
+  const choices: { id: string; name: string }[] = [];
   const usage: Record<string, Usage> = {};
   for (const device of ["pc", "phone"] as const) {
     const own = v.overview.apps.filter((a) => a.app.device === device);
-    const small = own.filter((a) => a.bytes < SMALL_BYTES && a.home_bytes < SMALL_BYTES);
+    // A shut door always has its own row.
+    const small = own.filter((a) => a.bytes < SMALL_BYTES && a.home_bytes < SMALL_BYTES && !door(a).paused && !door(a).pending);
     const grouped = small.length > 1 ? new Set(small) : new Set<CoreApp>();
     const add = (info: AppInfo, bytes: number, rate: number) => {
       apps.push(info);
       // An old number is never shown as if it were live.
       if (current[device]) usage[info.id] = { monthGb: bytes / GB, rateMBs: device === "pc" && v.role === "pc" ? rate / 1e6 : null };
     };
-    for (const a of own) if (!grouped.has(a)) add({ id: appKey(a.app), name: a.name, device, paused: false }, a.bytes, a.bytes_per_sec);
+    if (device === v.role) choices.push(...own.map((a) => ({ id: appKey(a.app), name: a.name })));
+    for (const a of own) if (!grouped.has(a)) add({ id: appKey(a.app), name: a.name, device, ...door(a) }, a.bytes, a.bytes_per_sec);
     if (grouped.size)
       add({ id: `${device}:~small`, name: `${grouped.size} smaller apps`, device, paused: false, group: true },
         small.reduce((sum, a) => sum + a.bytes, 0), small.reduce((sum, a) => sum + a.bytes_per_sec, 0));
   }
+  // Paused on the phone with nothing counted yet: still needs a door to open.
+  if (v.role === "phone")
+    for (const id of phone.paused) {
+      if (apps.some((a) => a.id === `phone:${id}`)) continue;
+      const name = phone.pausable.find((p) => p.package === id)?.label ?? id;
+      apps.push({ id: `phone:${id}`, name, device: "phone", paused: true, pausable: true });
+    }
 
   const paired = v.devices.length > 0;
   const otherState: DeviceState = !paired ? "not-paired" : v.other_current ? "connected" : "out-of-date";
   const ownState: DeviceState = needsPermission ? "needs-permission" : measuring ? "connected" : "stopped";
-  const base = {
+  const help = v.role === "pc" && helper ? helperHelp(helper, v.system, v.app_path ?? "") : undefined;
+  const base: Snapshot = {
     ...nothing("none"),
     plan: v.plan && { sizeGb: v.plan.size_bytes / GB, resetDay: v.plan.reset_day },
     apps,
+    choices,
+    canPause,
     rules: toRules(v.rules),
     devices: v.role === "pc" ? { pc: ownState, phone: otherState } : { phone: ownState, pc: otherState },
+    features: { acts: true, pausePhone: v.role === "phone", check: true, bigGuard: v.role === "pc", router: false, metered: false },
+    check: toCheck(v.check),
+    notices: (v.notices ?? []).map((n) => toNotice(n, helper)),
+    helper: help,
+    pauseNote: v.role === "pc" && !canPause
+      ? (helper?.pause_error ? `Nothing can be paused on this PC: ${helper.pause_error}` : "Without the helper nothing is paused. Setup says how to get it running.")
+      : undefined,
     link,
   };
   const meter = v.overview.meter;
-  if (!measuring) return { ...base, measuring: "stopped", reading: null };
+  if (!measuring) {
+    const stopped = v.role === "pc" ? notStarted(helper) : needsPermission ? "Lastgig needs Usage access. Allow it in Setup." : "Android’s totals haven’t been read.";
+    return { ...base, measuring: "stopped", reading: null, stopped };
+  }
   if (!meter) return { ...base, measuring: "none", reading: null };
-
   const other = v.role === "pc" ? "phone" : "PC";
   const note = !paired ? `No ${other} is paired, so it isn’t counted apart.`
     : !v.other_current ? `The ${other}’s numbers are from the last sync.` : undefined;
@@ -228,9 +350,46 @@ export function createAppData(invoke: Invoke = tauriInvoke, scanCodes = scanner)
   let shown = JSON.stringify(current);
   let offerTimer: ReturnType<typeof setTimeout> | undefined;
   const listeners = new Set<() => void>();
+  let phone: PhoneState = { paused: [], pausable: [] };
+  /** The list waiting for the person to agree to drop their other VPN. */
+  let vpnAsk: string[] | null = null;
+  let endedBy: PauseStatus["endedBy"];
+  let dismissedEnd = false;
+  let dismissedRest = false;
+  /** Something that did not work, until dismissed. */
+  let failure = "";
+
+  function withPhoneNotices(s: Snapshot): Snapshot {
+    const notices = [...(s.notices ?? [])];
+    if (failure) notices.push({ id: "failure", text: failure, actions: [{ label: "Got it", act: "dismiss" }] });
+    if (endedBy && !dismissedEnd)
+      notices.push({
+        id: "ended",
+        text: endedBy === "revoked"
+          ? "Pausing on this phone ended: another VPN took over, or this one was switched off. Every app has its internet back."
+          : "Pausing on this phone stopped. Every app has its internet back.",
+        actions: [{ label: "Got it", act: "dismiss" }],
+      });
+    const rest = restToPause(s);
+    if (rest.length && !dismissedRest)
+      notices.push({
+        id: "rest",
+        text: `${s.reading!.leftGb.toFixed(1)} GB left. Pause ${rest.length} app${rest.length > 1 ? "s" : ""} you haven’t chosen to keep?${s.rules.pausePhone ? "" : " This uses Android’s one VPN slot."}`,
+        actions: [{ label: "Pause them", act: "pause-rest" }, { label: "Not now", act: "dismiss" }],
+      });
+    return { ...s, notices, askVpn: !!vpnAsk };
+  }
+
+  /** Phone: what the near-the-end rule would pause. It only ever offers. */
+  function restToPause(s: Snapshot): string[] {
+    if (view?.role !== "phone" || !s.rules.autoPause || !s.reading || s.reading.leftGb > s.rules.autoAtGb) return [];
+    return s.apps
+      .filter((a) => a.device === "phone" && !a.group && a.pausable && !a.paused && !s.rules.allowed.includes(a.id))
+      .map((a) => a.id.slice("phone:".length));
+  }
 
   function publish() {
-    const next = view ? toSnapshot(view, link, needsPermission, unread) : { ...nothing("stopped"), link };
+    const next = withPhoneNotices(view ? toSnapshot(view, link, needsPermission, unread, phone) : { ...nothing("stopped"), link });
     const text = JSON.stringify(next);
     if (text === shown) return;
     shown = text;
@@ -242,6 +401,12 @@ export function createAppData(invoke: Invoke = tauriInvoke, scanCodes = scanner)
     publish();
   };
 
+  function took(status: PauseStatus) {
+    phone = { ...phone, paused: status.paused };
+    if (status.endedBy !== endedBy) dismissedEnd = false;
+    endedBy = status.endedBy;
+  }
+
   async function refresh() {
     try {
       const next = await invoke<View>("view", { utcOffsetMin: -new Date().getTimezoneOffset() });
@@ -250,6 +415,8 @@ export function createAppData(invoke: Invoke = tauriInvoke, scanCodes = scanner)
       if (link.offer && next.devices.some((d) => !known.has(d.key))) link = { ...link, offer: null };
       view = next;
       link = { ...link, role: next.role, devices: next.devices, syncedAt: next.synced_at ? next.synced_at * 1000 : null };
+      // Android ends pauses by itself too, so ask rather than remember.
+      if (next.role === "phone") await invoke<PauseStatus>(`${ANDROID}pause_status`).then(took, () => {});
     } catch {
       view = null;
     }
@@ -277,10 +444,20 @@ export function createAppData(invoke: Invoke = tauriInvoke, scanCodes = scanner)
     filled = period;
   }
 
-  let working = false;
-  async function phoneRound() {
-    if (working || view?.role !== "phone") return;
-    working = true;
+  let round: Promise<void> | null = null;
+  function phoneRound(): Promise<void> {
+    if (view?.role !== "phone") return Promise.resolve();
+    round ??= readAndSync().finally(() => (round = null));
+    return round;
+  }
+  async function readAndSync() {
+    if (view?.role !== "phone") return;
+    try {
+      const { apps } = await invoke<{ apps: PhoneState["pausable"] }>(`${ANDROID}pausable_apps`);
+      phone = { ...phone, pausable: apps };
+    } catch {
+      // Without the list no new app is offered for pausing.
+    }
     try {
       await readPhone(view.overview.period_start);
       unread = false;
@@ -297,7 +474,6 @@ export function createAppData(invoke: Invoke = tauriInvoke, scanCodes = scanner)
       setLink({ message: `Sync failed: ${String(error)}` });
     }
     await refresh();
-    working = false;
   }
 
   let timers: ReturnType<typeof setInterval>[] = [];
@@ -311,7 +487,7 @@ export function createAppData(invoke: Invoke = tauriInvoke, scanCodes = scanner)
     try {
       await invoke(command, args);
     } catch (error) {
-      setLink({ message: String(error) });
+      failure = String(error);
     }
     await refresh();
   }
@@ -327,6 +503,54 @@ export function createAppData(invoke: Invoke = tauriInvoke, scanCodes = scanner)
     setLink({ busy: false });
     await refresh();
     await phoneRound();
+  }
+
+  const fail = (text: string) => {
+    failure = text;
+    publish();
+  };
+
+  /** The check's commands: what they refuse is shown to the person. */
+  async function checking(command: string, args: Record<string, unknown> = {}) {
+    try {
+      await invoke(command, args);
+      failure = "";
+    } catch (error) {
+      failure = String(error);
+    }
+    await refresh();
+  }
+
+  /** Phone only, and only ever from something the person tapped. */
+  async function pausePhone(apps: string[], replaceOtherVpn = false) {
+    try {
+      const status = await invoke<PauseStatus>(`${ANDROID}set_paused`, { apps, replaceOtherVpn });
+      vpnAsk = status.outcome === "otherVpn" ? apps : null;
+      if (status.outcome === "denied") failure = "Nothing was paused: Android wasn’t allowed to start the VPN.";
+      took(status);
+    } catch (error) {
+      vpnAsk = null;
+      failure = `Nothing was paused: ${String(error)}`;
+      await invoke<PauseStatus>(`${ANDROID}pause_status`).then(took, () => {});
+    }
+    publish();
+  }
+
+  async function resumePhone() {
+    vpnAsk = null;
+    try {
+      took(await invoke<PauseStatus>(`${ANDROID}resume_all`));
+    } catch (error) {
+      failure = `Not resumed: ${String(error)}`;
+    }
+    publish();
+  }
+
+  async function allowPhonePausing() {
+    if (!view || view.rules.phone_pausing) return;
+    const rules = { ...view.rules, phone_pausing: true };
+    view = { ...view, rules };
+    await change("set_rules", { rules });
   }
 
   function scanning(on: boolean) {
@@ -351,14 +575,57 @@ export function createAppData(invoke: Invoke = tauriInvoke, scanCodes = scanner)
       };
     },
     snapshot: () => current,
-    // Nothing can pause yet; the screens offer no button.
-    setPaused() {},
+    setPaused(id, paused) {
+      const at = id.indexOf(":");
+      const [device, app] = [id.slice(0, at), id.slice(at + 1)];
+      if (device !== view?.role) return;
+      if (device === "pc") {
+        void change(paused ? "pause_app" : "resume_app", { appId: app });
+        return;
+      }
+      const others = phone.paused.filter((p) => p !== app);
+      void pausePhone(paused ? [...others, app] : others);
+    },
+    resumeAll() {
+      if (view?.role === "phone") void resumePhone();
+      else void change("resume_all", {});
+    },
+    answerVpn(replace) {
+      const apps = vpnAsk;
+      vpnAsk = null;
+      if (replace && apps) void pausePhone(apps, true);
+      else publish();
+    },
+    act(notice, action) {
+      if (action === "pause-rest") {
+        const apps = [...new Set([...phone.paused, ...restToPause(current)])];
+        dismissedRest = true;
+        publish();
+        void allowPhonePausing().then(() => pausePhone(apps));
+        return;
+      }
+      if (notice === "failure") failure = "";
+      else if (notice === "ended") dismissedEnd = true;
+      else if (notice === "rest") dismissedRest = true;
+      else {
+        const found = view?.notices?.find((n) => String(n.id) === notice);
+        if (!found) return;
+        const resume = action === "resume" && found.alert.kind === "big_download" ? found.alert.app.app_id : null;
+        view = { ...view!, notices: view!.notices!.filter((n) => n !== found) };
+        publish();
+        void (resume ? invoke("resume_app", { appId: resume }) : Promise.resolve())
+          .then(() => change("dismiss_notice", { id: found.id }), (error) => fail(String(error)));
+        return;
+      }
+      publish();
+    },
     setRules(partial) {
       if (!view) return;
       const rules = toCoreRules({ ...toRules(view.rules), ...partial });
       view = { ...view, rules };
       publish();
       void change("set_rules", { rules });
+      if (partial.pausePhone === false && view.role === "phone") void resumePhone();
     },
     setPlan(next) {
       const plan = { size_bytes: Math.round(next.sizeGb * GB), reset_day: next.resetDay };
@@ -385,8 +652,19 @@ export function createAppData(invoke: Invoke = tauriInvoke, scanCodes = scanner)
       if (device === "phone" && needsPermission) void change(`${ANDROID}open_usage_access`, {});
     },
     askRouter() {},
-    startCheck() {},
-    resetCheck() {},
+    startCheck() {
+      // The phone's own numbers must be from now, not from a minute ago.
+      void phoneRound().then(() => checking("check_start"));
+    },
+    stopCheck(force = false) {
+      void checking("check_stop", { force }).then(() => {
+        // The result needs a sync from after this moment, in whole seconds.
+        if (!force) setTimeout(() => void phoneRound(), 1500);
+      });
+    },
+    resetCheck() {
+      void checking("check_reset");
+    },
     link: {
       startPairing() {
         setLink({ busy: true, message: "" });

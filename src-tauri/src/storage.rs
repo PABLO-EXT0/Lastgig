@@ -7,6 +7,9 @@ use std::path::Path;
 use lastgig_link::{Identity, Pc, Peer};
 use serde::{Deserialize, Serialize};
 
+use crate::check::Check;
+use crate::engine::Notice;
+
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Saved {
@@ -20,6 +23,10 @@ pub struct Saved {
     pub other_measured_until: u64,
     /// Unix seconds of the last sync, 0 for never.
     pub synced_at: u64,
+    /// Warnings not dismissed yet.
+    pub notices: Vec<Notice>,
+    pub next_notice: u64,
+    pub check: Option<Check>,
 }
 
 pub fn prepare_dir(dir: &Path) -> io::Result<()> {

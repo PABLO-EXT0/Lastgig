@@ -18,7 +18,10 @@
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
     </queries>
-    <application>
+    <!-- Keeps the pairing key out of Android's backups. -->
+    <application
+        android:dataExtractionRules="@xml/lastgig_extraction"
+        android:fullBackupContent="@xml/lastgig_backup">
         <service
             android:name="com.lastgig.android.block.BlockVpnService"
             android:exported="false"

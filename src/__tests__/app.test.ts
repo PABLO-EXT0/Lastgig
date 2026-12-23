@@ -49,7 +49,7 @@ test("a paused app stops using data", () => {
 
 test("the file check ends both ways", () => {
   vi.useFakeTimers();
-  for (const [checkEnds, title] of [["leak", "The file stayed home. Something else didn’t."], ["home", "It never touched your internet"]] as const) {
+  for (const [checkEnds, title] of [["leak", "4.2 GB stayed at home. Something else didn’t."], ["home", "4.2 GB stayed at home"]] as const) {
     const data = createSampleData({ checkEnds });
     const unsubscribe = data.subscribe(() => {});
     data.startCheck();

@@ -7,7 +7,8 @@ import { Home, type Room } from "./pages/Home";
 import { Rules } from "./pages/Rules";
 import { Setup } from "./pages/Setup";
 import { Icon, TABS, type Tab } from "./ui/icons";
-import { VpnSheet } from "./ui/Sheet";
+import { Notices } from "./ui/Notices";
+import { OtherVpnSheet, VpnSheet } from "./ui/Sheet";
 
 const WIDE = "(min-width: 760px)";
 const useWide = () =>
@@ -58,6 +59,7 @@ function Shell({ start }: { start: Tab }) {
           </button>
         ))}
       </nav>
+      <Notices />
       <main className="view" data-page={tab}>
         {tab === "home" && <Home wide={wide} openRoom={(r) => { setRoom(r); setTab("apps"); }} />}
         {tab === "apps" && <Apps wide={wide} room={room} setRoom={setRoom} pause={pause} />}
@@ -65,6 +67,7 @@ function Shell({ start }: { start: Tab }) {
         {tab === "rules" && <Rules />}
         {tab === "setup" && <Setup />}
       </main>
+      {s.askVpn && <OtherVpnSheet yes={() => data.answerVpn(true)} no={() => data.answerVpn(false)} />}
       {asking && (
         <VpnSheet
           app={asking}

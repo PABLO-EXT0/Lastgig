@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 and older. The pairing key and who it pairs with stay on this
+     phone: a copy elsewhere could pose as it. "root" is the app's data folder,
+     where the app keeps them. -->
+<full-backup-content>
+    <exclude domain="root" path="identity.key" />
+    <exclude domain="root" path="identity.new" />
+    <exclude domain="root" path="link.json" />
+    <exclude domain="root" path="link.new" />
+</full-backup-content>

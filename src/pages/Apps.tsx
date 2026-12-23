@@ -23,7 +23,7 @@ export function Apps({ wide, room, setRoom, pause }: { wide: boolean; room: Room
       </div>
       {s.measuring !== "live" && (
         <p className="notice" role="status">
-          {s.measuring === "stopped" ? "Not measuring. Every pause is lifted and there are no numbers to show." : "No numbers yet. Nothing has been measured."}
+          {s.measuring === "stopped" ? `Not measuring, so there are no numbers to show. ${s.stopped ?? ""}` : "No numbers yet. Nothing has been measured."}
         </p>
       )}
       {room === "other" ? (
@@ -34,21 +34,27 @@ export function Apps({ wide, room, setRoom, pause }: { wide: boolean; room: Room
       ) : (
         <>
           {!s.apps.some((a) => a.device === room) && <p className="notice">No apps counted here yet.</p>}
-          {!s.features.acts && <p className="notice">Pausing apps isn’t ready yet.</p>}
+          {s.link && room !== s.link.role
+            ? <p className="notice">Lastgig on the {room === "pc" ? "PC" : "phone"} pauses these, and shows which doors are shut.</p>
+            : s.pauseNote && <p className="notice">{s.pauseNote}</p>}
+          {s.apps.some((a) => a.device === room && (a.paused || a.pending) && a.pausable !== false) && (
+            <div className="row"><button className="btn quiet" onClick={() => data.resumeAll()}>Open all doors</button></div>
+          )}
           <div className="doors">
             {s.apps.filter((a) => a.device === room).map((a) => {
               const used = s.reading?.apps[a.id]?.monthGb ?? 0;
               return (
-                <div key={a.id} className={a.paused ? "dr off" : "dr"}>
+                <div key={a.id} className={a.paused ? "dr off" : "dr"} data-app={a.id}>
                   <svg viewBox="0 0 200 118" preserveAspectRatio="xMidYMax slice" aria-hidden="true" dangerouslySetInnerHTML={{ __html: paint(max ? used / max : 0, a.paused) }} />
                   <div>
                     <b>{a.name}</b>
                     <small>{appStatus(s, a)}</small>
-                    {a.paused && <small>{pauseWords(a)}</small>}
+                    {(a.note || a.paused) && <small>{a.note ?? pauseWords(a)}</small>}
                   </div>
-                  {!a.group && s.features.acts && (
-                    <button className={a.paused ? "btn quiet" : "btn"} disabled={!s.canPause} onClick={() => (a.paused ? data.setPaused(a.id, false) : pause(a))}>
-                      {a.paused ? "Open door" : "Shut door"}
+                  {/* A pause that did not happen can always be called off. */}
+                  {!a.group && s.features.acts && (a.pausable !== false || a.pending) && (
+                    <button className={a.paused || a.pending ? "btn quiet" : "btn"} disabled={!s.canPause && !a.pending} onClick={() => (a.paused || a.pending ? data.setPaused(a.id, false) : pause(a))}>
+                      {a.paused || a.pending ? "Open door" : "Shut door"}
                     </button>
                   )}
                 </div>

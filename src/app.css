@@ -12,9 +12,12 @@ button:disabled { cursor: default; opacity: .45; }
 h2, h3, p { margin: 0; }
 :focus-visible { outline: 3px solid currentColor; outline-offset: 2px; }
 
-.app { display: grid; grid-template-rows: 44px auto minmax(0, 1fr); height: 100vh; height: 100dvh; background: var(--w); color: var(--i); font: 16px/1.5 var(--f); padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
-.app.phone { grid-template-rows: 46px minmax(0, 1fr) auto; padding-bottom: 0; }
-.bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 18px; }
+.app { display: flex; flex-direction: column; height: 100vh; height: 100dvh; background: var(--w); color: var(--i); font: 16px/1.5 var(--f); padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+.app.phone { padding-bottom: 0; }
+.app > * { flex: none; }
+.app > .view { flex: 1 1 0; min-height: 0; }
+.app.phone .bar { height: 46px; }
+.bar { height: 44px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 18px; }
 .brand { font-size: 18px; font-weight: 600; }
 .sample { font-size: 13px; font-weight: 600; background: #fff3dc; color: #1d2a33; border-radius: 99px; padding: 2px 12px; white-space: nowrap; }
 nav { display: flex; gap: 4px; padding: 0 14px 8px; }
@@ -77,6 +80,14 @@ dialog.sheet { border: 0; background: var(--c); color: var(--ci); border-radius:
 dialog.sheet[open] { display: grid; }
 dialog.sheet::backdrop { background: #0009; }
 .app.phone dialog.sheet { margin-bottom: 16px; }
+
+/* Warnings and problems, above whichever page is open */
+.alerts { display: grid; gap: 6px; padding: 0 14px 8px; max-height: 40vh; overflow: auto; }
+.alerts > div { background: var(--c); color: var(--ci); border-radius: 14px; padding: 8px 10px 8px 14px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; box-shadow: inset 4px 0 0 var(--b); }
+.alerts p { flex: 1 1 240px; font-weight: 500; }
+.phone .alerts { order: 1; font-size: 15px; }
+.page > .row { margin-top: 12px; }
+.cmd { margin: 0; font: 13px/1.6 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; border: 1.5px solid; border-radius: 12px; padding: 10px; }
 
 /* Home */
 .hs { position: absolute; inset: 0; overflow: hidden; }

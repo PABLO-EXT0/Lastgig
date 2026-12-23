@@ -3,17 +3,19 @@
 use std::collections::BTreeMap;
 use std::net::{IpAddr, TcpStream};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicI32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use lastgig_core::{
-    AppDay, AppTotal, Core, Date, DayUsage, Device, Home, Now, Overview, Plan, Rules,
+    Alert, AppDay, AppKey, AppTotal, Core, Date, DayUsage, Device, Home, Now, Overview,
+    PauseReason, Plan, Rules,
 };
 use lastgig_link::{Event, Host, Identity, PairingCode, Pc, Snapshot, Usage};
 use serde::{Deserialize, Serialize};
 
-use crate::source::PcSource;
+use crate::check::{self, Check, Outcome};
+use crate::source::{HelperState, PcSource};
 use crate::storage::{self, Saved};
 
 /// This device's numbers count as live for this long after a measurement.
@@ -61,6 +63,29 @@ pub struct Paired {
     pub name: String,
 }
 
+/// A warning from the core, kept until dismissed or no longer true.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Notice {
+    pub id: u64,
+    /// Days since 1970-01-01, local.
+    day: i64,
+    pub alert: Alert,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "phase", rename_all = "lowercase")]
+pub enum CheckView {
+    Idle,
+    /// Running, or `waiting` for the other device's numbers after it was
+    /// stopped.
+    Run {
+        waiting: bool,
+        #[serde(flatten)]
+        so_far: Outcome,
+    },
+    Done(Outcome),
+}
+
 /// Everything the interface is told.
 #[derive(Debug, Serialize)]
 pub struct View {
@@ -75,6 +100,12 @@ pub struct View {
     pub other_current: bool,
     pub devices: Vec<Paired>,
     pub synced_at: u64,
+    /// PC only.
+    pub helper: Option<HelperState>,
+    pub notices: Vec<Notice>,
+    pub check: CheckView,
+    /// This app's program file, for the helper's install command.
+    pub app_path: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -96,6 +127,9 @@ pub struct Engine {
     utc_offset_min: AtomicI32,
     /// Unix seconds of this device's last measurement, 0 for never.
     measured_until: AtomicU64,
+    /// The interface has said which time zone it is in.
+    offset_known: AtomicBool,
+    helper: Mutex<Option<HelperState>>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -111,6 +145,13 @@ fn unix() -> Duration {
 
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn same_kind(a: &Alert, b: &Alert) -> bool {
+    match (a, b) {
+        (Alert::BigDownload { app: a, .. }, Alert::BigDownload { app: b, .. }) => a == b,
+        _ => std::mem::discriminant(a) == std::mem::discriminant(b),
+    }
 }
 
 fn clip(text: &str) -> String {
@@ -137,11 +178,14 @@ impl Engine {
             saved: Mutex::new(saved),
             utc_offset_min: AtomicI32::new(0),
             measured_until: AtomicU64::new(0),
+            offset_known: AtomicBool::new(false),
+            helper: Mutex::new(None),
         })
     }
 
     pub fn set_offset(&self, minutes: i32) {
         self.utc_offset_min.store(minutes, Ordering::Relaxed);
+        self.offset_known.store(true, Ordering::Relaxed);
     }
 
     fn now(&self) -> Now {
@@ -149,6 +193,16 @@ impl Engine {
             unix_ms: i64::try_from(unix().as_millis()).unwrap_or(i64::MAX),
             utc_offset_min: self.utc_offset_min.load(Ordering::Relaxed),
         }
+    }
+
+    /// This device's measuring is running right now.
+    fn measuring(&self) -> bool {
+        let fresh = match self.role {
+            Role::Pc => PC_FRESH_S,
+            Role::Phone => PHONE_FRESH_S,
+        };
+        let measured = self.measured_until.load(Ordering::Relaxed);
+        measured != 0 && unix().as_secs().saturating_sub(measured) <= fresh
     }
 
     pub fn view(&self) -> Result<View, String> {
@@ -159,11 +213,8 @@ impl Engine {
             let overview = core.overview(now).map_err(|e| e.to_string())?;
             (overview, core.plan(), core.rules().clone())
         };
-        let measured = self.measured_until.load(Ordering::Relaxed);
-        let fresh = match self.role {
-            Role::Pc => PC_FRESH_S,
-            Role::Phone => PHONE_FRESH_S,
-        };
+        let notices = self.notices(&overview, &rules)?;
+        let check = self.check_view()?;
         let saved = lock(&self.saved);
         let devices = match &self.host {
             Some(host) => host
@@ -194,11 +245,210 @@ impl Engine {
             overview,
             plan,
             rules,
-            measuring: measured != 0 && secs.saturating_sub(measured) <= fresh,
+            measuring: self.measuring(),
             other_current,
             devices,
             synced_at: saved.synced_at,
+            helper: lock(&self.helper).clone(),
+            notices,
+            check,
+            app_path: std::env::current_exe()
+                .ok()
+                .map(|p| p.to_string_lossy().into_owned()),
         })
+    }
+
+    /// The warnings that still hold.
+    fn notices(&self, overview: &Overview, rules: &Rules) -> Result<Vec<Notice>, String> {
+        let today = self.now().date().days_since_epoch();
+        let left = overview.meter.as_ref().map(|m| m.left_bytes);
+        let holds = |n: &Notice| match &n.alert {
+            Alert::LowData {
+                threshold_bytes, ..
+            } => {
+                rules.warn_at_bytes.contains(threshold_bytes)
+                    && left.is_some_and(|l| l <= *threshold_bytes)
+            }
+            Alert::DailyShare { .. } => rules.daily_share && n.day == today,
+            Alert::BigDownload { app, .. } => overview
+                .apps
+                .iter()
+                .any(|a| a.app == *app && a.paused == Some(PauseReason::BigDownload)),
+        };
+        Ok(lock(&self.saved)
+            .notices
+            .iter()
+            .filter(|n| holds(n))
+            .cloned()
+            .collect())
+    }
+
+    /// Asks the core what is newly worth telling, and applies the big download
+    /// rule. Returns whether there is a new warning. Nothing acts while this
+    /// device is not measuring.
+    pub fn check_rules(&self) -> Result<bool, String> {
+        if !self.offset_known.load(Ordering::Relaxed) || !self.measuring() {
+            return Ok(false);
+        }
+        let now = self.now();
+        let alerts = lock(&self.core).check(now).map_err(|e| e.to_string())?;
+        if alerts.is_empty() {
+            return Ok(false);
+        }
+        let mut saved = lock(&self.saved);
+        for alert in alerts {
+            // A newer warning of the same kind replaces the old one.
+            saved.notices.retain(|n| !same_kind(&n.alert, &alert));
+            saved.next_notice += 1;
+            let notice = Notice {
+                id: saved.next_notice,
+                day: now.date().days_since_epoch(),
+                alert,
+            };
+            saved.notices.push(notice);
+        }
+        storage::save(&self.dir, &saved)?;
+        Ok(true)
+    }
+
+    pub fn dismiss_notice(&self, id: u64) -> Result<(), String> {
+        let mut saved = lock(&self.saved);
+        saved.notices.retain(|n| n.id != id);
+        storage::save(&self.dir, &saved)
+    }
+
+    /// The PC apps that should be without internet.
+    fn wanted(&self) -> Result<Vec<String>, String> {
+        let now = self.now();
+        let paused = lock(&self.core).paused(now).map_err(|e| e.to_string())?;
+        Ok(paused
+            .into_iter()
+            .filter(|p| p.app.device == Device::Pc)
+            .map(|p| p.app.app_id)
+            .collect())
+    }
+
+    fn pc_only(&self) -> Result<(), String> {
+        match self.role {
+            Role::Pc => Ok(()),
+            Role::Phone => Err("only the PC does this".into()),
+        }
+    }
+
+    pub fn pause_app(&self, app_id: &str) -> Result<(), String> {
+        self.pc_only()?;
+        lock(&self.core)
+            .pause(AppKey::pc(app_id))
+            .map_err(|e| e.to_string())
+    }
+
+    pub fn resume_app(&self, app_id: &str) -> Result<(), String> {
+        self.pc_only()?;
+        let now = self.now();
+        lock(&self.core)
+            .resume(now, &AppKey::pc(app_id))
+            .map_err(|e| e.to_string())
+    }
+
+    pub fn resume_all(&self) -> Result<(), String> {
+        self.pc_only()?;
+        let now = self.now();
+        lock(&self.core).resume_all(now).map_err(|e| e.to_string())
+    }
+
+    fn totals(&self, from: Date) -> Result<check::Totals, String> {
+        let today = self.now().date();
+        check::totals(&lock(&self.core), from, today).map_err(|e| e.to_string())
+    }
+
+    pub fn check_start(&self) -> Result<(), String> {
+        {
+            let saved = lock(&self.saved);
+            let paired = match &self.host {
+                Some(host) => !host.peers().is_empty(),
+                None => saved.pc.is_some(),
+            };
+            if !paired {
+                return Err("Pair your PC and phone first, in Setup.".into());
+            }
+            if unix().as_secs().saturating_sub(saved.synced_at) > check::START_FRESH_S {
+                return Err("Open Lastgig on both devices and wait for them to sync.".into());
+            }
+        }
+        if !self.measuring() {
+            return Err("Measuring is not running here.".into());
+        }
+        let from = self.now().date();
+        let before = self.totals(from)?;
+        let mut saved = lock(&self.saved);
+        saved.check = Some(Check {
+            from,
+            before,
+            stopped_at: None,
+            result: None,
+        });
+        storage::save(&self.dir, &saved)
+    }
+
+    /// The transfer is over. The result comes once the other device has synced
+    /// numbers from after this moment, or at once with `force`.
+    pub fn check_stop(&self, force: bool) -> Result<(), String> {
+        let Some(mut running) = lock(&self.saved).check.clone() else {
+            return Ok(());
+        };
+        if running.result.is_some() {
+            return Ok(());
+        }
+        running.stopped_at.get_or_insert(unix().as_secs());
+        if force {
+            running.result = Some(check::compare(&running.before, &self.totals(running.from)?));
+        }
+        let mut saved = lock(&self.saved);
+        saved.check = Some(running);
+        storage::save(&self.dir, &saved)
+    }
+
+    pub fn check_reset(&self) -> Result<(), String> {
+        let mut saved = lock(&self.saved);
+        saved.check = None;
+        storage::save(&self.dir, &saved)
+    }
+
+    fn check_view(&self) -> Result<CheckView, String> {
+        let (running, synced, other) = {
+            let saved = lock(&self.saved);
+            (
+                saved.check.clone(),
+                saved.synced_at,
+                saved.other_measured_until,
+            )
+        };
+        let Some(mut running) = running else {
+            return Ok(CheckView::Idle);
+        };
+        if let Some(result) = running.result {
+            return Ok(CheckView::Done(result));
+        }
+        let so_far = check::compare(&running.before, &self.totals(running.from)?);
+        let Some(stopped) = running.stopped_at else {
+            return Ok(CheckView::Run {
+                waiting: false,
+                so_far,
+            });
+        };
+        // A sync from after the stop, with the other device still measuring.
+        // Two clocks are involved, so its own time is only checked roughly.
+        if synced <= stopped || other + OTHER_FRESH_S < stopped || !so_far.complete {
+            return Ok(CheckView::Run {
+                waiting: true,
+                so_far,
+            });
+        }
+        running.result = Some(so_far.clone());
+        let mut saved = lock(&self.saved);
+        saved.check = Some(running);
+        storage::save(&self.dir, &saved)?;
+        Ok(CheckView::Done(so_far))
     }
 
     pub fn set_plan(&self, plan: Plan) -> Result<(), String> {
@@ -216,20 +466,27 @@ impl Engine {
             .map_err(|e| e.to_string())
     }
 
-    /// Takes what the PC's measuring source has. Alerts are not raised here:
-    /// nothing can show them yet, and each is only given once.
+    /// Takes what the PC's measuring source has, and tells it what to pause.
     pub fn measure(&self, source: &mut dyn PcSource) -> Result<(), String> {
-        let Some(records) = source.take() else {
-            self.measured_until.store(0, Ordering::Relaxed);
-            return Ok(());
+        let taken = source.take();
+        let counted = match &taken {
+            Some(records) if !records.is_empty() => {
+                let offset = self.now().utc_offset_min;
+                lock(&self.core)
+                    .record(offset, records)
+                    .map_err(|e| e.to_string())
+            }
+            _ => Ok(()),
         };
-        let offset = self.now().utc_offset_min;
-        lock(&self.core)
-            .record(offset, &records)
-            .map_err(|e| e.to_string())?;
-        self.measured_until
-            .store(unix().as_secs(), Ordering::Relaxed);
-        Ok(())
+        let measured = if taken.is_some() && counted.is_ok() {
+            unix().as_secs()
+        } else {
+            0
+        };
+        self.measured_until.store(measured, Ordering::Relaxed);
+        source.set_paused(&self.wanted()?);
+        *lock(&self.helper) = Some(source.state());
+        counted
     }
 
     /// The phone's totals, a whole day at a time.
@@ -244,6 +501,8 @@ impl Engine {
         }
         self.measured_until
             .store(unix().as_secs(), Ordering::Relaxed);
+        drop(core);
+        self.check_rules()?;
         Ok(())
     }
 

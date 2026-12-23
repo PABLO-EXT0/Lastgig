@@ -1,6 +1,7 @@
-import { expect, test } from "vitest";
-import { phoneApp, phoneDays, toSnapshot, type View } from "../data/tauri";
-import { deviceGb } from "../data/derive";
+import { expect, test, vi } from "vitest";
+import { installCommands } from "../data/helper";
+import { createAppData, phoneApp, phoneDays, toSnapshot, type View } from "../data/tauri";
+import { checkWords, deviceGb } from "../data/derive";
 import type { PairedState } from "../data/types";
 
 const link: PairedState = { role: "pc", devices: [], syncedAt: null, offer: null, scanning: false, busy: false, message: "" };
@@ -56,4 +57,70 @@ test("a day is one answer from Android less the next", async () => {
   expect(days.map((d) => [d.date, d.apps[0]?.bytes_down ?? 0])).toEqual([["2026-12-03", 10], ["2026-12-02", 20], ["2026-12-01", 0]]);
   expect(phoneApp({ uid: 1, label: "Maps (com.maps and 1 more)" })).toEqual({ app_id: "com.maps", app_name: "Maps" });
   expect(phoneApp({ uid: 0, label: "Android (root)" })).toEqual({ app_id: "uid:0", app_name: "Android (root)" });
+});
+
+const helper = { connected: true, problem: null, error: null, measure_error: null, pause_error: null, paused: [] as string[], not_paused: [] as [string, string][] };
+const shut = (paused: "manual" | null) => {
+  const v = view({ helper });
+  v.overview.apps[0].paused = paused;
+  return v;
+};
+const steam = (v: View) => toSnapshot(v, link).apps.find((a) => a.id === "pc:/usr/bin/steam")!;
+
+test("a door is shut only once the helper says so", () => {
+  expect(steam(shut("manual"))).toMatchObject({ paused: false, pending: true });
+  expect(steam({ ...shut("manual"), helper: { ...helper, paused: ["/usr/bin/steam"] } })).toMatchObject({ paused: true, pending: false });
+  const gone = { ...shut("manual"), measuring: false, helper: { ...helper, connected: false, problem: "absent" as const } };
+  const s = toSnapshot(gone, link);
+  expect(steam(gone)).toMatchObject({ paused: false, pending: true });
+  expect(s.canPause).toBe(false);
+  expect(s.helper?.title).toBe("The measuring helper isn’t running");
+  expect(s.stopped).toContain("isn’t running");
+});
+
+test("the install command checks the app file only where it can", () => {
+  expect(installCommands("linux", "/usr/bin/lastgig")[1]).toContain('--app "/usr/bin/lastgig"');
+  expect(installCommands("linux", "/tmp/.mount_x/usr/bin/lastgig")[1]).toContain("--any-app");
+  expect(installCommands("windows", "C:\\Program Files\\Lastgig\\lastgig.exe")[1]).toContain("--app ");
+  expect(installCommands("windows", "C:\\Users\\a\\AppData\\Local\\Lastgig\\lastgig.exe")[1]).toContain("--any-app");
+});
+
+test("the phone never pauses or drops a VPN without a tap", async () => {
+  vi.stubGlobal("document", { addEventListener() {}, removeEventListener() {}, visibilityState: "visible", body: { classList: { toggle() {} } } });
+  const calls: [string, Record<string, unknown> | undefined][] = [];
+  const base = view({ role: "phone", system: "android" });
+  base.rules = { ...base.rules, auto_pause: true, auto_pause_bytes: 200e9, phone_pausing: true };
+  const invoke = async <T>(command: string, args?: Record<string, unknown>): Promise<T> => {
+    calls.push([command, args]);
+    const answers: Record<string, unknown> = {
+      view: base,
+      "plugin:lastgig-android|usage_access": { granted: true, device: "Phone" },
+      "plugin:lastgig-android|snapshot": { wifi: [] },
+      "plugin:lastgig-android|pausable_apps": { apps: [{ package: "com.example", label: "Example" }] },
+      "plugin:lastgig-android|pause_status": { outcome: "off", paused: [], otherVpn: true },
+      "plugin:lastgig-android|set_paused": args?.replaceOtherVpn ? { outcome: "on", paused: ["com.example"], otherVpn: false } : { outcome: "otherVpn", paused: [], otherVpn: true },
+    };
+    return answers[command] as T;
+  };
+  const data = createAppData(invoke);
+  const stop = data.subscribe(() => {});
+  const sets = () => calls.filter(([c]) => c.endsWith("set_paused"));
+  await vi.waitFor(() => expect(data.snapshot().notices?.some((n) => n.id === "rest")).toBe(true));
+  expect(sets()).toEqual([]);
+  data.act("rest", "pause-rest");
+  await vi.waitFor(() => expect(data.snapshot().askVpn).toBe(true));
+  expect(sets().map(([, a]) => a?.replaceOtherVpn)).toEqual([false]);
+  data.answerVpn(true);
+  await vi.waitFor(() => expect(data.snapshot().apps.find((a) => a.id === "phone:com.example")?.paused).toBe(true));
+  expect(sets().map(([, a]) => a?.replaceOtherVpn)).toEqual([false, true]);
+  stop();
+  vi.unstubAllGlobals();
+});
+
+test("the check never says it was the same file", () => {
+  const paired = { ...link, devices: [{ key: "ab", name: "Phone" }] };
+  const s = toSnapshot(view({ check: { phase: "done", local_bytes: 4e9, leak_bytes: 0, leaks: [], complete: true } }), paired);
+  expect(checkWords(s)[1]).toContain("can’t tell which file");
+  const late = toSnapshot(view({ check: { phase: "done", local_bytes: 4e9, leak_bytes: 0, leaks: [], complete: false } }), paired);
+  expect(checkWords(late)[0]).toContain("aren’t all in");
 });

@@ -6,7 +6,7 @@ use lastgig_core::{AppTotal, Date, Plan, Record, GB};
 use lastgig_link::Pc;
 
 use crate::engine::{Engine, PhoneDay, Role};
-use crate::source::{NoHelper, PcSource};
+use crate::source::{HelperState, NoHelper, PcSource};
 
 struct Folder(PathBuf);
 
@@ -36,6 +36,40 @@ struct Once(Vec<Record>);
 impl PcSource for Once {
     fn take(&mut self) -> Option<Vec<Record>> {
         Some(std::mem::take(&mut self.0))
+    }
+
+    fn set_paused(&mut self, _: &[String]) {}
+
+    fn state(&self) -> HelperState {
+        NoHelper.state()
+    }
+}
+
+/// A source that remembers what it was told to pause.
+struct Fake(Vec<Record>, Vec<String>);
+
+impl PcSource for Fake {
+    fn take(&mut self) -> Option<Vec<Record>> {
+        Some(std::mem::take(&mut self.0))
+    }
+
+    fn set_paused(&mut self, apps: &[String]) {
+        self.1 = apps.to_vec();
+    }
+
+    fn state(&self) -> HelperState {
+        NoHelper.state()
+    }
+}
+
+fn record(app: &str, remote: &str, bytes: u64) -> Record {
+    Record {
+        unix_ms: now_ms(),
+        app_id: app.into(),
+        app_name: app.into(),
+        remote: remote.parse().unwrap(),
+        bytes_up: 0,
+        bytes_down: bytes,
     }
 }
 
@@ -140,4 +174,92 @@ fn pairing_syncing_and_removing() {
         s.spawn(|| serve(1));
         assert!(phone.sync(everything).is_err());
     });
+}
+
+#[test]
+fn a_big_download_is_paused_and_told_once() {
+    let dir = Folder::new("big");
+    let pc = Engine::open(dir.0.clone(), Role::Pc).unwrap();
+    pc.set_offset(0);
+    let mut source = Fake(vec![record("/bin/a", "8.8.8.8", 6 * GB)], Vec::new());
+    pc.measure(&mut source).unwrap();
+    assert!(pc.check_rules().unwrap());
+    pc.measure(&mut source).unwrap();
+    assert_eq!(source.1, ["/bin/a"]);
+    let notices = pc.view().unwrap().notices;
+    assert_eq!(notices.len(), 1);
+    assert!(!pc.check_rules().unwrap());
+
+    pc.resume_app("/bin/a").unwrap();
+    pc.measure(&mut source).unwrap();
+    assert!(source.1.is_empty());
+    assert!(pc.view().unwrap().notices.is_empty());
+
+    pc.pause_app("/bin/a").unwrap();
+    pc.measure(&mut source).unwrap();
+    assert_eq!(source.1, ["/bin/a"]);
+    pc.resume_all().unwrap();
+    pc.measure(&mut source).unwrap();
+    assert!(source.1.is_empty());
+}
+
+#[test]
+fn the_file_check_waits_for_the_phone_and_names_what_leaked() {
+    use crate::engine::CheckView;
+
+    let (pc_dir, phone_dir) = (Folder::new("check-pc"), Folder::new("check-phone"));
+    let pc = Engine::open(pc_dir.0.clone(), Role::Pc).unwrap();
+    let phone = Engine::open(phone_dir.0.clone(), Role::Phone).unwrap();
+    assert!(phone.check_start().is_err());
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let code = pc
+        .start_pairing(vec![listener.local_addr().unwrap()])
+        .unwrap();
+    let day = |files: u64, photos: u64| {
+        let app = |id: &str, bytes| AppTotal {
+            app_id: id.into(),
+            app_name: id.into(),
+            bytes_up: 0,
+            bytes_down: bytes,
+        };
+        [PhoneDay {
+            date: Date::at(now_ms(), 0),
+            apps: vec![app("files", files), app("photos", photos)],
+        }]
+    };
+    std::thread::scope(|s| {
+        s.spawn(|| {
+            for _ in 0..3 {
+                let (stream, _) = listener.accept().unwrap();
+                let _ = pc.serve(stream);
+            }
+        });
+        phone.pair_with(&code.text, "My phone", everything).unwrap();
+        phone.set_phone_days(&day(GB, 0)).unwrap();
+        pc.measure(&mut Once(Vec::new())).unwrap();
+        assert!(phone.sync(everything).unwrap());
+        phone.check_start().unwrap();
+
+        // The pairing came from here, so this is now the phone's address.
+        pc.measure(&mut Once(vec![record("/bin/send", "127.0.0.1", 4 * GB)]))
+            .unwrap();
+        phone.set_phone_days(&day(5 * GB, 3 * GB)).unwrap();
+        phone.check_stop(false).unwrap();
+        assert!(matches!(
+            phone.view().unwrap().check,
+            CheckView::Run { waiting: true, .. }
+        ));
+        // Times are in whole seconds, and the sync has to come after the stop.
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        assert!(phone.sync(everything).unwrap());
+    });
+    let CheckView::Done(result) = phone.view().unwrap().check else {
+        panic!("not done");
+    };
+    assert_eq!(result.local_bytes, 4 * GB);
+    assert_eq!(result.leak_bytes, 3 * GB);
+    assert_eq!(result.leaks[0].app.app_id, "photos");
+    phone.check_reset().unwrap();
+    assert_eq!(phone.view().unwrap().check, CheckView::Idle);
 }

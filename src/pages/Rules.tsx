@@ -34,21 +34,21 @@ export function Rules() {
             <p><b>Going over today’s share</b><small>One warning on a day that passes {share}</small></p>
             <Switch on={rules.dailyWarning} label="Daily warning" flip={() => data.setRules({ dailyWarning: !rules.dailyWarning })} />
           </div>
-          <div className="line">
+          {s.features.bigGuard && <><div className="line">
             <p><b>Big download on the PC</b><small>Pause it and ask, once an app takes {rules.bigAtGb} GB in an hour</small></p>
             <Switch on={rules.bigGuard} label="Big download rule" flip={() => data.setRules({ bigGuard: !rules.bigGuard })} />
           </div>
-          <Stepper text={`${rules.bigAtGb} GB`} less={() => data.setRules({ bigAtGb: clamp(rules.bigAtGb - 1) })} more={() => data.setRules({ bigAtGb: clamp(rules.bigAtGb + 1) })} />
+          <Stepper text={`${rules.bigAtGb} GB`} less={() => data.setRules({ bigAtGb: clamp(rules.bigAtGb - 1) })} more={() => data.setRules({ bigAtGb: clamp(rules.bigAtGb + 1) })} /></>}
         </section>
         <section className="card">
           <h3>Save the last gigabytes</h3>
           <div className="line">
-            <p><b>Pause apps at {rules.autoAtGb} GB left</b><small>Only the apps below keep their internet</small></p>
+            <p><b>Pause apps at {rules.autoAtGb} GB left</b><small>{s.link?.role === "phone" ? "Lastgig asks, and you tap once. The apps chosen below keep their internet" : "Only the apps below keep their internet"}</small></p>
             <Switch on={rules.autoPause} label="Pause apps near the end" flip={() => data.setRules({ autoPause: !rules.autoPause })} />
           </div>
           <Stepper text={`${rules.autoAtGb} GB`} less={() => data.setRules({ autoAtGb: clamp(rules.autoAtGb - 1) })} more={() => data.setRules({ autoAtGb: clamp(rules.autoAtGb + 1) })} />
           <div className="chips">
-            {s.apps.filter((a) => !a.group).map((a) => (
+            {(s.choices ?? s.apps.filter((a) => !a.group)).map((a) => (
               <button key={a.id} className="chip" aria-pressed={rules.allowed.includes(a.id)} onClick={() => data.setRules({ allowed: toggle(rules.allowed, a.id) })}>{a.name}</button>
             ))}
           </div>

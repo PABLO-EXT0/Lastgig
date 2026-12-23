@@ -21,7 +21,7 @@ export function deviceRate(s: Snapshot, device: Device): number {
 
 /** What the meter says under the digits. */
 export function meterWords(s: Snapshot): [head: string, detail: string] {
-  if (s.measuring === "stopped") return ["Not measuring", "Measuring is not running, so there is no number to show."];
+  if (s.measuring === "stopped") return ["Not measuring", s.stopped ?? "Measuring is not running, so there is no number to show."];
   if (s.measuring === "none") return ["No numbers yet", "Set up your plan and devices to start."];
   const r = s.reading;
   const head = `GB left, ${r.daysLeft} days to go`;
@@ -34,22 +34,38 @@ export function meterWords(s: Snapshot): [head: string, detail: string] {
 export function appStatus(s: Snapshot, a: AppInfo): string {
   const u = s.reading?.apps[a.id];
   if (!a.paused && u && u.rateMBs === null) return `${gb1(u.monthGb)} GB this month`;
-  const state = a.paused ? "door shut" : u ? rateText(u.rateMBs ?? 0) : "no reading";
+  const state = a.paused ? "door shut" : a.pending ? "door not shut yet" : u ? rateText(u.rateMBs ?? 0) : "no reading";
   return `${gb1(u?.monthGb)} GB, ${state}`;
 }
 
 export const pauseWords = (a: AppInfo) => (a.resumes ? "Paused, picks up where it stopped" : "No internet, home network still works");
 
 export function checkWords(s: Snapshot): [title: string, body: string] {
-  if (!s.features.check) return ["The file check isn’t built yet", "It will watch a transfer between your PC and phone and show what came off your internet."];
+  if (!s.features.check) return ["The file check isn’t available", "It watches a transfer between your PC and phone and shows what came off your internet."];
+  if (s.link && !s.link.devices.length) return ["Pair your PC and phone first", "The check watches both of them. Pairing is in Setup."];
   if (s.measuring !== "live")
     return ["The check can’t run right now", s.measuring === "stopped" ? "Measuring has stopped, so nothing can be watched." : "Nothing is being measured yet. Finish Setup first."];
   const c = s.check;
   if (c.phase === "idle") return ["Does sending a file use your internet?", "Start this, then send any big file from the PC to the phone the way you always do. It watches both devices and shows where the gigabytes went."];
-  if (c.phase === "run") return ["Watching both devices", "Keep sending. Phone numbers can arrive a little late."];
-  const leak = c.leaks[0];
-  if (!leak) return ["It never touched your internet", `All ${gb1(c.localGb)} GB went straight from the PC to the phone. Nothing came off your quota.`];
-  const app = s.apps.find((a) => a.id === leak.appId);
-  const where = app?.device === "pc" ? "PC" : "phone";
-  return ["The file stayed home. Something else didn’t.", `The transfer itself was free. While it ran, ${app?.name ?? "another app"} on the ${where} uploaded ${gb1(leak.gb)} GB, and that came off your quota.`];
+  if (c.phase !== "done") {
+    if (c.phase === "run") return ["Watching both devices", "Send your file now. When it has arrived, tap “It arrived”."];
+    return ["Waiting for the numbers", s.link?.role === "phone"
+      ? "Keep Lastgig open near the PC. Android can report a transfer late."
+      : "Keep Lastgig open on the phone. Its numbers from after the transfer aren’t all in yet."];
+  }
+  const total = c.leakGb ?? c.leaks.reduce((sum, l) => sum + l.gb, 0);
+  const named = c.leaks.map((l) => {
+    const app = s.apps.find((a) => a.id === l.appId);
+    const device = l.device ?? app?.device;
+    const name = l.name ?? app?.name ?? "another app";
+    // Android gives only totals, so a phone app is a likely one.
+    return `${device === "pc" ? "" : "probably "}${name} on the ${device === "pc" ? "PC" : "phone"} (${gb1(l.gb)} GB)`;
+  });
+  const other = total > 0 ? `While you watched, about ${gb1(total)} GB came off your quota${named.length ? `: ${named.join(", ")}` : ""}.` : "";
+  if (c.complete === false)
+    return ["The phone’s numbers aren’t all in", `The PC saw ${gb1(c.localGb)} GB move to or from the phone, but the phone hasn’t reported that much, so this can’t be called either way. ${other}`.trim()];
+  if (c.localGb < 0.01) return ["No transfer between PC and phone was seen", `${other} Check that both are on your home network, then try again.`.trim()];
+  if (total <= 0)
+    return [`${gb1(c.localGb)} GB stayed at home`, "That much moved between your PC and phone without using your internet, and no other large use showed up while you watched. Lastgig can’t tell which file it was."];
+  return [`${gb1(c.localGb)} GB stayed at home. Something else didn’t.`, `${other} Lastgig can’t tell which file you sent.`];
 }

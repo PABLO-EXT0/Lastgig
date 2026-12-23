@@ -79,7 +79,7 @@ export function createSampleData({ scenario = "normal", checkEnds = "leak" }: Sa
     const common = {
       sample: true, plan, apps, canPause: live, rules, metered: { ...metered },
       devices: { ...devices }, router, check,
-      features: { acts: true, pausePhone: true, check: true, router: true, metered: true },
+      features: { acts: true, pausePhone: true, check: true, bigGuard: true, router: true, metered: true },
     };
     if (scenario === "stopped") return { ...common, measuring: "stopped", reading: null };
     if (scenario === "none") return { ...common, measuring: "none", reading: null };
@@ -173,6 +173,18 @@ export function createSampleData({ scenario = "normal", checkEnds = "leak" }: Sa
       check = { phase: "run", localGb: 0, leakGb: 0 };
       changed();
     },
+    stopCheck() {
+      if (check.phase !== "run") return;
+      const { localGb, leakGb } = check;
+      check = { phase: "done", localGb, leaks: leakGb > 0 ? [{ appId: "photos", gb: leakGb }] : [] };
+      changed();
+    },
+    resumeAll() {
+      apps = apps.map((a) => ({ ...a, paused: false }));
+      changed();
+    },
+    act() {},
+    answerVpn() {},
     resetCheck() {
       check = { phase: "idle" };
       changed();

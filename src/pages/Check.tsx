@@ -14,14 +14,14 @@ export function Check({ wide, pause }: { wide: boolean; pause: (a: AppInfo) => v
   const check = s.check;
 
   const local = !s.reading ? null : check.phase === "idle" ? 0 : check.localGb;
-  const leak = !s.reading ? null : check.phase === "idle" ? 0 : check.phase === "run" ? check.leakGb : check.leaks.reduce((sum, l) => sum + l.gb, 0);
+  const leak = !s.reading ? null : check.phase === "idle" ? 0 : check.phase === "done" ? (check.leakGb ?? check.leaks.reduce((sum, l) => sum + l.gb, 0)) : check.leakGb;
 
   useFrame((t) => {
     if (!layout || !moving.current) return;
     const running = !!s.reading && check.phase === "run";
     moving.current.innerHTML = dots(
       [
-        { pts: layout.local, r: running && check.localGb < 4.2 ? 6 : 0, c: HOME },
+        { pts: layout.local, r: running && check.localGb > 0 ? 6 : 0, c: HOME },
         { pts: layout.leak, r: running && check.leakGb > 0 ? 3 : 0, c: NET },
       ],
       t,
@@ -54,18 +54,27 @@ export function Check({ wide, pause }: { wide: boolean; pause: (a: AppInfo) => v
           <h2>{title}</h2>
           <p>{body}</p>
         </div>
-        {s.reading && (
-          <div className="row">
-            {check.phase === "idle" && <button className="btn big" onClick={() => data.startCheck()}>Start the check</button>}
-            {check.phase === "run" && <button className="btn quiet big" onClick={() => data.resetCheck()}>Stop</button>}
-            {check.phase === "done" && (
-              <>
-                {leaking && !leaking.paused && s.canPause && <button className="btn big" onClick={() => pause(leaking)}>Pause {leaking.name}</button>}
-                <button className="btn quiet big" onClick={() => data.resetCheck()}>Check again</button>
-              </>
-            )}
-          </div>
-        )}
+        <div className="row">
+          {s.reading && check.phase === "idle" && !(s.link && !s.link.devices.length) && <button className="btn big" onClick={() => data.startCheck()}>Start the check</button>}
+          {check.phase === "run" && (
+            <>
+              <button className="btn big" onClick={() => data.stopCheck()}>It arrived</button>
+              <button className="btn quiet big" onClick={() => data.resetCheck()}>Cancel</button>
+            </>
+          )}
+          {check.phase === "waiting" && (
+            <>
+              <button className="btn quiet big" onClick={() => data.stopCheck(true)}>Show what there is</button>
+              <button className="btn quiet big" onClick={() => data.resetCheck()}>Cancel</button>
+            </>
+          )}
+          {check.phase === "done" && (
+            <>
+              {leaking && !leaking.paused && !leaking.pending && leaking.pausable !== false && s.canPause && <button className="btn big" onClick={() => pause(leaking)}>Pause {leaking.name}</button>}
+              <button className="btn quiet big" onClick={() => data.resetCheck()}>Check again</button>
+            </>
+          )}
+        </div>
       </div>
     </div>
   );

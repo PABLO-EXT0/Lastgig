@@ -19,6 +19,7 @@ if-addrs = "0.15"
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 lastgig-link = { path = "../link" }
 lastgig-core = { path = "../core" }
+lastgig-helper-proto = { path = "../helper/proto" }
 tauri-plugin-lastgig-android = { path = "../android" }
 tauri = { version = "2", features = [] }
 

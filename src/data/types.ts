@@ -14,6 +14,28 @@ export interface AppInfo {
   group?: boolean;
   /** Its downloads pick up where they stopped after a pause. */
   resumes?: boolean;
+  /** false: this device cannot pause it. */
+  pausable?: boolean;
+  /** Asked to be paused, and still has internet. */
+  pending?: boolean;
+  /** Why the door is shut, or why it isn't yet. */
+  note?: string;
+}
+
+export type NoticeAction = "dismiss" | "resume" | "pause-rest";
+
+/** A warning or a problem, shown above every page until it is answered. */
+export interface Notice {
+  id: string;
+  text: string;
+  actions: { label: string; act: NoticeAction }[];
+}
+
+/** What is wrong with the PC helper, and what to type to put it right. */
+export interface HelperHelp {
+  title: string;
+  text: string;
+  commands: string[];
 }
 
 export interface Usage {
@@ -80,6 +102,8 @@ export interface Features {
   acts: boolean;
   pausePhone: boolean;
   check: boolean;
+  /** The big download rule runs on this device. */
+  bigGuard: boolean;
   router: boolean;
   metered: boolean;
 }
@@ -96,10 +120,25 @@ export interface PairedState {
   message: string;
 }
 
+export interface Leak {
+  appId: string;
+  gb: number;
+  name?: string;
+  device?: Device;
+}
+
 export type FileCheck =
   | { phase: "idle" }
-  | { phase: "run"; localGb: number; leakGb: number }
-  | { phase: "done"; localGb: number; leaks: { appId: string; gb: number }[] };
+  | { phase: "run" | "waiting"; localGb: number; leakGb: number }
+  | {
+      phase: "done";
+      localGb: number;
+      leaks: Leak[];
+      /** Missing: the sum of `leaks`. */
+      leakGb?: number;
+      /** false: the phone had not reported all of the transfer. */
+      complete?: boolean;
+    };
 
 export type Snapshot = Measuring & {
   /** True when the numbers are made up; the screen says so. */
@@ -116,6 +155,16 @@ export type Snapshot = Measuring & {
   features: Features;
   /** Pairing and sync. Missing in the sample data. */
   link?: PairedState;
+  notices?: Notice[];
+  /** Apps that can be kept online when the rest are paused; else `apps`. */
+  choices?: { id: string; name: string }[];
+  /** Why measuring is not running. */
+  stopped?: string;
+  /** Why nothing here can be paused. */
+  pauseNote?: string;
+  helper?: HelperHelp;
+  /** Another VPN is on; pausing waits for the person to agree to drop it. */
+  askVpn?: boolean;
 };
 
 export interface LinkActions {
@@ -150,6 +199,11 @@ export interface QuotaData {
   connectDevice(device: Device): void;
   askRouter(): void;
   startCheck(): void;
+  /** The transfer is over. `force` shows the result without waiting. */
+  stopCheck(force?: boolean): void;
   resetCheck(): void;
+  resumeAll(): void;
+  act(notice: string, action: NoticeAction): void;
+  answerVpn(replace: boolean): void;
   link?: LinkActions;
 }

@@ -87,3 +87,47 @@ pub async fn sync_now(app: App<'_>) -> Result<bool, String> {
     let engine = app.inner().clone();
     blocking(move || engine.sync(near)).await
 }
+
+/// Runs a change to the counting off the window's thread.
+async fn change(
+    app: App<'_>,
+    work: impl FnOnce(&Engine) -> Result<(), String> + Send + 'static,
+) -> Result<(), String> {
+    let engine = app.inner().clone();
+    blocking(move || work(&engine)).await
+}
+
+#[tauri::command]
+pub async fn pause_app(app: App<'_>, app_id: String) -> Result<(), String> {
+    change(app, move |e| e.pause_app(&app_id)).await
+}
+
+#[tauri::command]
+pub async fn resume_app(app: App<'_>, app_id: String) -> Result<(), String> {
+    change(app, move |e| e.resume_app(&app_id)).await
+}
+
+#[tauri::command]
+pub async fn resume_all(app: App<'_>) -> Result<(), String> {
+    change(app, Engine::resume_all).await
+}
+
+#[tauri::command]
+pub async fn dismiss_notice(app: App<'_>, id: u64) -> Result<(), String> {
+    change(app, move |e| e.dismiss_notice(id)).await
+}
+
+#[tauri::command]
+pub async fn check_start(app: App<'_>) -> Result<(), String> {
+    change(app, Engine::check_start).await
+}
+
+#[tauri::command]
+pub async fn check_stop(app: App<'_>, force: bool) -> Result<(), String> {
+    change(app, move |e| e.check_stop(force)).await
+}
+
+#[tauri::command]
+pub async fn check_reset(app: App<'_>) -> Result<(), String> {
+    change(app, Engine::check_reset).await
+}

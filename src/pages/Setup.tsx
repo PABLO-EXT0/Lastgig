@@ -52,6 +52,13 @@ export function Setup() {
     <div className="page">
       <h2>Setup</h2>
       <div className="cols">
+        {s.helper && (
+          <section className="card wide">
+            <h3>{s.helper.title}</h3>
+            <p>{s.helper.text}</p>
+            {s.helper.commands.length > 0 && <pre className="cmd">{s.helper.commands.join("\n")}</pre>}
+          </section>
+        )}
         <section className="card">
           <h3>What does your provider say is left?</h3>
           <p className="sub">Your provider’s count is the one that matters. Type it in now and then, and the gap shows what other devices used.</p>
