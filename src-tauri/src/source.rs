@@ -289,6 +289,8 @@ mod tests {
     ) -> thread::JoinHandle<TcpListener> {
         thread::spawn(move || {
             let again = listener.try_clone().unwrap();
+            // Windows does not promise that a copy keeps this.
+            listener.set_nonblocking(true).unwrap();
             let mut server = Server::new(Tcp(listener));
             let mut backend = Fake(paused);
             while !stop.load(Ordering::SeqCst) {
