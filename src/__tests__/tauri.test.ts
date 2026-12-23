@@ -1,5 +1,5 @@
 import { expect, test, vi } from "vitest";
-import { installCommands } from "../data/helper";
+import { helperInstall } from "../data/helper";
 import { createAppData, phoneApp, phoneDays, toSnapshot, type View } from "../data/tauri";
 import { checkWords, deviceGb } from "../data/derive";
 import type { PairedState } from "../data/types";
@@ -78,11 +78,13 @@ test("a door is shut only once the helper says so", () => {
   expect(s.stopped).toContain("isn’t running");
 });
 
-test("the install command checks the app file only where it can", () => {
-  expect(installCommands("linux", "/usr/bin/lastgig")[1]).toContain('--app "/usr/bin/lastgig"');
-  expect(installCommands("linux", "/tmp/.mount_x/usr/bin/lastgig")[1]).toContain("--any-app");
-  expect(installCommands("windows", "C:\\Program Files\\Lastgig\\lastgig.exe")[1]).toContain("--app ");
-  expect(installCommands("windows", "C:\\Users\\a\\AppData\\Local\\Lastgig\\lastgig.exe")[1]).toContain("--any-app");
+test("the install command is the one for how this copy was packaged", () => {
+  const line = (system: string, path: string) => helperInstall(system, path).commands.join("; ");
+  expect(line("linux", "/usr/bin/lastgig")).toBe("sudo /usr/lib/lastgig-helper/lastgig-helper install --app /usr/bin/lastgig");
+  expect(line("linux", "/tmp/.mount_x/usr/bin/lastgig")).toContain("install.sh");
+  expect(line("linux", "/home/a/lastgig/target/debug/lastgig")).toContain("--any-app");
+  expect(line("windows", "C:\\Program Files\\Lastgig\\lastgig.exe")).toContain('lastgig-helper-win.exe" install --app "C:\\Program Files');
+  expect(line("windows", "C:\\Users\\a\\Lastgig\\lastgig.exe")).toContain("--any-app");
 });
 
 test("the phone never pauses or drops a VPN without a tap", async () => {
