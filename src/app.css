@@ -128,4 +128,29 @@ dialog.sheet::backdrop { background: #0009; }
 .phone .tag { font-size: 14px; }
 .phone .tag b { font-size: 30px; }
 
+/* The phone is dark: the same house at night. Desktop keeps its look.
+   The query is the opposite of WIDE in App.tsx. */
+@media not all and (min-width: 760px) { body { background: #0b2430; } }
+.app.phone { color-scheme: dark; --w: #0b2430; --i: #eef3f4; --c: #17323d; --ci: #eef3f4; --cs: #a9bec6; --teal: #4fd6c0; --red: #ff7d68; }
+.phone .sample { background: var(--c); color: #ffe6bd; }
+.phone .notice { background: #1f3b47; }
+.phone nav { background: #112d39; color: var(--cs); }
+.phone nav button[aria-current=page] { color: var(--red); background: #ff7d681f; }
+.phone .btn.quiet { color: var(--i); }
+.phone .sw i { background: #4a626c; }
+.phone .sw i::after { background: #dfe7e9; }
+.phone .sw[aria-checked=true] i { background: var(--b); }
+.phone dialog.sheet { box-shadow: 0 0 0 1px #3d5661; }
+.phone dialog.sheet::backdrop { background: #000b; }
+.phone .meter { background: #1f333d; color: var(--i); box-shadow: inset 0 0 0 3px #3d5661, 0 8px 0 #050f14; }
+.phone .meter .disc { background: linear-gradient(#8798a0, #3d4f57); border-color: #5c727c; }
+.phone .room { background: #0b1d26; box-shadow: inset 0 0 0 1px #48636f; }
+.phone .room:hover { background: #c42d1b; }
+.phone .dr { background: var(--c); color: var(--ci); }
+.phone .dr small { color: var(--cs); }
+.phone .dr svg { background: #24404b; }
+.phone .dr.off svg { background: #1f343d; }
+.phone .tag.home { color: var(--teal); }
+.phone .tag.out { color: var(--red); }
+
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

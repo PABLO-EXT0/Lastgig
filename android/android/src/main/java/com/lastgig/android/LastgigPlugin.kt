@@ -5,8 +5,12 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
+import android.webkit.WebView
+import androidx.core.view.WindowCompat
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.TauriPlugin
@@ -34,6 +38,25 @@ class CopyArgs {
 @TauriPlugin
 class LastgigPlugin(private val activity: Activity) : Plugin(activity) {
     private val usage = Usage(activity)
+
+    /**
+     * The screen is dark whatever the phone's theme, so the system bars need light
+     * icons. MainActivity's enableEdgeToEdge() picks them by the phone's theme.
+     */
+    override fun load(webView: WebView) {
+        super.load(webView)
+        activity.runOnUiThread {
+            webView.setBackgroundColor(Color.parseColor("#0b2430"))
+            val window = activity.window
+            val bars = WindowCompat.getInsetsController(window, window.decorView)
+            bars.isAppearanceLightStatusBars = false
+            bars.isAppearanceLightNavigationBars = false
+            window.navigationBarColor = Color.TRANSPARENT
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                window.isNavigationBarContrastEnforced = false
+            }
+        }
+    }
 
     @Command
     fun usageAccess(invoke: Invoke) {

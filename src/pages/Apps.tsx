@@ -1,14 +1,15 @@
 import { useData } from "../data/context";
 import { appStatus, deviceGb, gb1, pauseWords } from "../data/derive";
 import type { AppInfo } from "../data/types";
-import { door } from "../house/art";
+import { door, night } from "../house/art";
 import type { Room } from "./Home";
 
 const ROOMS: [Room, string][] = [["pc", "PC"], ["phone", "Phone"], ["other", "The rest"]];
 export const REST = "This is your provider’s number minus what the PC and phone counted. TVs, consoles, guests and other phones land here. No app on your PC or phone can see which one it was.";
 
-export function Apps({ room, setRoom, pause }: { room: Room; setRoom: (r: Room) => void; pause: (a: AppInfo) => void }) {
+export function Apps({ wide, room, setRoom, pause }: { wide: boolean; room: Room; setRoom: (r: Room) => void; pause: (a: AppInfo) => void }) {
   const [s, data] = useData();
+  const paint = wide ? door : (share: number, shut: boolean) => night(door(share, shut));
   const max = Math.max(0, ...Object.values(s.reading?.apps ?? {}).map((u) => u.monthGb));
   return (
     <div className="page">
@@ -37,7 +38,7 @@ export function Apps({ room, setRoom, pause }: { room: Room; setRoom: (r: Room) 
               const used = s.reading?.apps[a.id]?.monthGb ?? 0;
               return (
                 <div key={a.id} className={a.paused ? "dr off" : "dr"}>
-                  <svg viewBox="0 0 200 118" preserveAspectRatio="xMidYMax slice" aria-hidden="true" dangerouslySetInnerHTML={{ __html: door(max ? used / max : 0, a.paused) }} />
+                  <svg viewBox="0 0 200 118" preserveAspectRatio="xMidYMax slice" aria-hidden="true" dangerouslySetInnerHTML={{ __html: paint(max ? used / max : 0, a.paused) }} />
                   <div>
                     <b>{a.name}</b>
                     <small>{appStatus(s, a)}</small>

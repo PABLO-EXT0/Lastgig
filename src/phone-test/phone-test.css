@@ -22,3 +22,7 @@
   user-select: text;
   font-size: 13px;
 }
+
+/* The phone layout is dark. */
+.phone .phone-test { background: transparent; }
+.phone .phone-test button { background: var(--c); border: 1px solid #56717d; border-radius: 12px; min-height: 44px; }

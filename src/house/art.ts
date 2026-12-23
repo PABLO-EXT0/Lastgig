@@ -22,6 +22,20 @@ const hills = (w: number, h: number) => `<circle cx="${w*.86}" cy="${h*.62}" r="
 const cable = (pts: Point[]) => `<polyline points="${pts.map((q) => q.join()).join(" ")}" fill="none" stroke="#1d2a33" stroke-width="3" stroke-linejoin="round" opacity=".8"/>`;
 const wallShell = (x: number, y: number, w: number, h: number, mid = 0, split = 0) => r(x-12,y-6,w+24,h+6,"#7a3b2c",3)+r(x,y,w,h,"url(#wm)")+(mid ? r(x,mid-7,w,14,"#7a3b2c")+r(x+split-6,y,12,h,"#7a3b2c") : "");
 
+/* The phone's drawings: the same house after dark. Desktop keeps the colours above. */
+const NIGHT: Record<string, string> = {
+  "#17465c": "#081a25", "#c9786a": "#3b2a3a", "#ffb27d": "#70433a",
+  "#ffe2a8": "#4a3a2a", "#fff3dc": "#2b2a2c",
+  "#ffd9a0": "#8f7060", "#8d5a62": "#33252f", "#3f4a56": "#1b2832", "#1d2a33": "#071218",
+  "#7a3b2c": "#63342a", "#fff": "#a9b8be", "#b9c4c9": "#3d5661", "#e9edef": "#1f333d",
+  "#c99a5e": "#6d5537",
+};
+export const night = (svg: string) =>
+  svg
+    // Cables are dark on the warm walls, so they have to turn light.
+    .replaceAll('stroke="#1d2a33"', 'stroke="#90a8b2"')
+    .replace(/(fill|stop-color)="(#[0-9a-f]+)"/g, (all, attr, colour) => (colour in NIGHT ? `${attr}="${NIGHT[colour]}"` : all));
+
 /* moving dots along a polyline */
 function along(pts: Point[], k: number): [number, number, number] {
   let total = 0;
