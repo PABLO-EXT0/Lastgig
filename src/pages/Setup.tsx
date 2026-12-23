@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useData } from "../data/context";
 import { gb1 } from "../data/derive";
 import type { Device, DeviceState, Plan, ProviderResult } from "../data/types";
+import { PhoneTest } from "../phone-test";
 import { Stepper } from "../ui/controls";
 
 function resultWords(r: ProviderResult) {
@@ -88,6 +89,7 @@ export function Setup() {
           </div>
         </section>
       </div>
+      <PhoneTest />
     </div>
   );
 }
