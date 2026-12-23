@@ -1,0 +1,40 @@
+[package]
+name = "lastgig"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+publish = false
+
+[lib]
+name = "lastgig_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+if-addrs = "0.15"
+qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+lastgig-link = { path = "../link" }
+lastgig-core = { path = "../core" }
+lastgig-helper-proto = { path = "../helper/proto" }
+tauri-plugin-lastgig-android = { path = "../android" }
+tauri = { version = "2", features = [] }
+# The phone checks its own update (app_update.rs): the same signature library and
+# version rules that the computers' updater uses.
+minisign-verify = "0.3"
+base64 = "0.23"
+semver = "1"
+
+# The camera, to scan the PC's pairing code.
+[target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
+tauri-plugin-barcode-scanner = "2"
+
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-updater = "2.14"
+
+# To check the bundled helper's bytes on their way to root.
+[target.'cfg(target_os = "linux")'.dependencies]
+sha2 = "0.11"

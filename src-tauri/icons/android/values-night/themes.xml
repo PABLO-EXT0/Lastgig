@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Replaces the generated theme (CI copies this folder over the project's res/):
+     always dark, so neither the launch screen nor the system bars flash white. -->
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <style name="Theme.lastgig" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="android:windowBackground">@color/lastgig_night</item>
+        <item name="android:colorBackground">@color/lastgig_night</item>
+        <item name="android:statusBarColor">@color/lastgig_night</item>
+        <item name="android:navigationBarColor">@color/lastgig_night</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">false</item>
+        <item name="android:windowSplashScreenBackground" tools:targetApi="31">@color/lastgig_night</item>
+    </style>
+</resources>

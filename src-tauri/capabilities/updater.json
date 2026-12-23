@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "updater",
+  "description": "Checking for an update and installing it, on computers only",
+  "windows": ["main"],
+  "platforms": ["linux", "windows"],
+  "permissions": ["updater:allow-check", "updater:allow-download-and-install"]
+}

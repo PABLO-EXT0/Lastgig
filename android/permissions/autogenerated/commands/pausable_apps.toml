@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-pausable-apps"
+description = "Enables the pausable_apps command without any pre-configured scope."
+commands.allow = ["pausable_apps"]
+
+[[permission]]
+identifier = "deny-pausable-apps"
+description = "Denies the pausable_apps command without any pre-configured scope."
+commands.deny = ["pausable_apps"]

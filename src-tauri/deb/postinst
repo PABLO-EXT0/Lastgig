@@ -1,0 +1,41 @@
+#!/bin/sh
+# Installs (or, on an upgrade, replaces) the helper service. Runs as root.
+# A failure here leaves the app installed: it says that nothing is measured.
+set -e
+
+[ "$1" = configure ] || exit 0
+
+HELPER=/usr/lib/lastgig-helper/lastgig-helper
+UNIT=/etc/systemd/system/lastgig-helper.service
+by_hand="sudo $HELPER install --app /usr/bin/lastgig"
+
+if [ ! -d /run/systemd/system ]; then
+  echo "Lastgig: systemd is not running, so the helper was not installed."
+  exit 0
+fi
+
+# The one user let in: the one it was installed for, else whoever ran sudo or
+# pkexec.
+uid=
+app="--app /usr/bin/lastgig"
+if [ -f "$UNIT" ]; then
+  uid=$(sed -n 's/^ExecStart=.* run --uid \([0-9][0-9]*\) .*$/\1/p' "$UNIT")
+  # An upgrade keeps a choice of --any-app.
+  if [ -n "$2" ] && grep -q '^ExecStart=.* --any-app$' "$UNIT"; then
+    app=--any-app
+  fi
+fi
+[ -n "$uid" ] || uid=${SUDO_UID:-${PKEXEC_UID:-}}
+
+case "$uid" in
+  "" | 0 | *[!0-9]*)
+    echo "Lastgig: the helper was not installed, because it is not known for which"
+    echo "user. From that user's own terminal, run: $by_hand"
+    exit 0
+    ;;
+esac
+
+# $app is one of the two fixed texts above, split into its words on purpose.
+# shellcheck disable=SC2086
+"$HELPER" install $app --uid "$uid" ||
+  echo "Lastgig: the helper could not be installed. To try again: $by_hand"
