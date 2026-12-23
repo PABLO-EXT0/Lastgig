@@ -418,10 +418,14 @@ fn run(url: Option<String>) -> io::Result<bool> {
 
     // Only the test's own traffic goes into the file, never other apps'.
     text += "\nrecords of the test programs\n";
-    for r in records
-        .iter()
-        .filter(|r| checks.iter().any(|c| c.app == r.app_id))
-    {
+    // curl may also be running for something else, so for it the address has to
+    // match as well.
+    let ours = |r: &&Record| {
+        checks.iter().any(|c| {
+            c.app == r.app_id && (c.app.contains("/lastgig-probe-") || c.remote == r.remote)
+        })
+    };
+    for r in records.iter().filter(ours) {
         text += &serde_json::to_string(r).map_err(io::Error::other)?;
         text.push('\n');
     }
