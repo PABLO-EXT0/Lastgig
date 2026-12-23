@@ -17,7 +17,11 @@ export function Rules() {
   return (
     <div className="page">
       <h2>Rules</h2>
-      {s.measuring !== "live" && <p className="notice" role="status">Rules are saved, but they only act while measuring is running.</p>}
+      {!s.features.acts ? (
+        <p className="notice" role="status">Rules are saved, but warnings and pausing aren’t ready yet.</p>
+      ) : (
+        s.measuring !== "live" && <p className="notice" role="status">Rules are saved, but they only act while measuring is running.</p>
+      )}
       <div className="cols">
         <section className="card">
           <h3>Warn me when this much is left</h3>
@@ -48,12 +52,12 @@ export function Rules() {
               <button key={a.id} className="chip" aria-pressed={rules.allowed.includes(a.id)} onClick={() => data.setRules({ allowed: toggle(rules.allowed, a.id) })}>{a.name}</button>
             ))}
           </div>
-          <div className="line">
+          {s.features.pausePhone && <div className="line">
             <p><b>Pause phone apps too</b><small>Uses Android’s one VPN slot, so another VPN can’t run at the same time</small></p>
             <Switch on={rules.pausePhone} label="Pause phone apps" flip={() => data.setRules({ pausePhone: !rules.pausePhone })} />
-          </div>
+          </div>}
         </section>
-        <section className="card wide">
+        {s.features.metered && <section className="card wide">
           <h3>Tell each system your internet is limited</h3>
           <p className="sub">Windows holds back some updates, and many apps stop background downloads by themselves.</p>
           {SYSTEMS.map(([key, title, detail, action]) => (
@@ -62,7 +66,7 @@ export function Rules() {
               <button className={s.metered[key] ? "btn quiet" : "btn"} onClick={() => data.setMetered(key)}>{s.metered[key] ? "Done" : action}</button>
             </div>
           ))}
-        </section>
+        </section>}
       </div>
     </div>
   );

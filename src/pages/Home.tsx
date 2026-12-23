@@ -27,7 +27,10 @@ export function Home({ wide, openRoom }: { wide: boolean; openRoom: (room: Room)
   const [, meterHeight] = useSize(meter);
 
   const meterTop = wide ? Math.max(96, h * 0.2) : 4;
-  const lit = (d: Device) => !s.apps.filter((a) => a.device === d && !a.group).every((a) => a.paused);
+  const lit = (d: Device) => {
+    const own = s.apps.filter((a) => a.device === d && !a.group);
+    return own.length === 0 || own.some((a) => !a.paused);
+  };
   const pcOn = lit("pc");
   const phoneOn = lit("phone");
   const layout = useMemo(
@@ -83,6 +86,7 @@ export function Home({ wide, openRoom }: { wide: boolean; openRoom: (room: Room)
         <div className="disc"><i ref={disc} hidden={!s.reading} /></div>
         <p><b>{head}</b></p>
         <p>{detail}</p>
+        {s.reading?.note && <p>{s.reading.note}</p>}
       </div>
       {room("phone", "Phone")}
       {room("pc", "PC")}

@@ -4,6 +4,7 @@ import { gb1 } from "../data/derive";
 import type { Device, DeviceState, Plan, ProviderResult } from "../data/types";
 import { PhoneTest } from "../phone-test";
 import { Stepper } from "../ui/controls";
+import { Pairing } from "../ui/Pairing";
 import { Updates } from "../ui/Updates";
 
 function resultWords(r: ProviderResult) {
@@ -11,6 +12,8 @@ function resultWords(r: ProviderResult) {
     case "set": return `Set. ${gb1(r.otherGb)} GB of this month came from other devices.`;
     case "devices-counted-more": return "Set. Your devices counted more than your provider did, so the provider’s number is used.";
     case "saved": return "Saved. It shows once measuring is running.";
+    case "no-plan": return "Set your plan first, with Change below.";
+    case "failed": return `Not saved: ${r.reason}`;
     case "out-of-range": return `Type a number from 0 to ${r.maxGb}.`;
   }
 }
@@ -22,6 +25,7 @@ const DEVICES: [Device, string, string][] = [
 const STATE: Record<DeviceState, { text: string; action?: string }> = {
   connected: { text: "Connected" },
   stopped: { text: "Not measuring" },
+  "out-of-date": { text: "Not synced lately" },
   "not-paired": { text: "Not paired", action: "Pair" },
   "needs-permission": { text: "Needs permission", action: "Allow" },
 };
@@ -35,11 +39,11 @@ export function Setup() {
   const plan = s.plan;
   // Until the user types, the field follows the live number, and is empty without one.
   const value = typed ?? (s.reading ? gb1(s.reading.leftGb) : "");
-  const save = () => {
+  const save = async () => {
     const number = value.trim() === "" ? NaN : Number(value.replace(",", "."));
-    const result = data.setProviderLeft(number);
+    const result = await data.setProviderLeft(number);
     setMessage(resultWords(result));
-    if (result.kind !== "out-of-range") setTyped(null);
+    if (result.kind === "set" || result.kind === "saved" || result.kind === "devices-counted-more") setTyped(null);
   };
   const change = (next: Partial<Plan>) => data.setPlan({ ...(plan ?? NEW_PLAN), ...next });
   const current = plan ?? NEW_PLAN;
@@ -51,7 +55,7 @@ export function Setup() {
         <section className="card">
           <h3>What does your provider say is left?</h3>
           <p className="sub">Your provider’s count is the one that matters. Type it in now and then, and the gap shows what other devices used.</p>
-          <form className="fix" onSubmit={(e) => { e.preventDefault(); save(); }}>
+          <form className="fix" onSubmit={(e) => { e.preventDefault(); void save(); }}>
             <input inputMode="decimal" value={value} onChange={(e) => setTyped(e.target.value)} aria-label="Gigabytes left" />
             <span>GB</span>
             <button className="btn">Set</button>
@@ -75,20 +79,23 @@ export function Setup() {
           <h3>What each device can see</h3>
           {DEVICES.map(([key, title, detail]) => {
             const state = STATE[s.devices[key]];
+            // With real pairing, the card below does the pairing.
+            const action = s.link && s.devices[key] === "not-paired" ? undefined : state.action;
             return (
               <div className="line" key={key}>
                 <p><b>{title}</b><small>{detail}</small></p>
-                {state.action
-                  ? <button className="btn" title={state.text} onClick={() => data.connectDevice(key)}>{state.action}</button>
+                {action
+                  ? <button className="btn" title={state.text} onClick={() => data.connectDevice(key)}>{action}</button>
                   : <span className="ok">{state.text}</span>}
               </div>
             );
           })}
-          <div className="line">
+          {s.features.router && <div className="line">
             <p><b>Router</b><small>Some routers share a total for the whole home. {s.router === "no-answer" ? "Yours didn’t answer, so keep typing the number in" : "Yours hasn’t been asked yet"}</small></p>
             <button className="btn quiet" onClick={() => data.askRouter()}>{s.router === "no-answer" ? "Ask again" : "Ask it"}</button>
-          </div>
+          </div>}
         </section>
+        <Pairing />
       </div>
       <Updates />
       <PhoneTest />

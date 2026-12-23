@@ -28,6 +28,15 @@ impl Date {
         Date(local.div_euclid(86_400_000))
     }
 
+    /// Days since 1970-01-01, for sending days between devices.
+    pub fn days_since_epoch(self) -> i64 {
+        self.0
+    }
+
+    pub fn from_days_since_epoch(days: i64) -> Self {
+        Date(days)
+    }
+
     /// `month` is 1 to 12; `day` past the end of the month means its last day.
     pub fn new(year: i64, month: u32, day: u32) -> Self {
         let day = day.clamp(1, month_len(year, month));

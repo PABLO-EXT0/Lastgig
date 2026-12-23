@@ -59,11 +59,11 @@ test("the file check ends both ways", () => {
   }
 });
 
-test("the provider's number is used, and a bad one is refused", () => {
+test("the provider's number is used, and a bad one is refused", async () => {
   const data = createSampleData();
-  expect(data.setProviderLeft(500).kind).toBe("out-of-range");
-  expect(data.setProviderLeft(NaN).kind).toBe("out-of-range");
-  expect(data.setProviderLeft(40).kind).toBe("set");
+  expect((await data.setProviderLeft(500)).kind).toBe("out-of-range");
+  expect((await data.setProviderLeft(NaN)).kind).toBe("out-of-range");
+  expect((await data.setProviderLeft(40)).kind).toBe("set");
   expect(data.snapshot().reading!.leftGb).toBe(40);
-  expect(data.setProviderLeft(190).kind).toBe("devices-counted-more");
+  expect((await data.setProviderLeft(190)).kind).toBe("devices-counted-more");
 });

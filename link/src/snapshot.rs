@@ -11,6 +11,9 @@ pub struct Usage {
     /// Days since 1970-01-01.
     pub day: u32,
     pub app: String,
+    /// What to call the app. Only a label.
+    #[serde(default)]
+    pub name: String,
     /// Bytes that stayed on the home network.
     pub home: u64,
     /// Bytes that came off the quota.
@@ -26,6 +29,10 @@ pub struct Snapshot {
     /// the totals are old and must not be shown as live.
     pub measured_until: u64,
     pub entries: Vec<Usage>,
+    /// From the PC only: `(day, bytes)` it moved to or from the phone at home,
+    /// which the phone takes off its own totals.
+    #[serde(default)]
+    pub with_phone: Vec<(u32, u64)>,
 }
 
 impl Snapshot {
@@ -33,7 +40,11 @@ impl Snapshot {
     /// fits in one message.
     pub(crate) fn encode(&self) -> Result<Vec<u8>, Error> {
         if self.entries.len() > MAX_ENTRIES
-            || self.entries.iter().any(|e| e.app.len() > MAX_APP_BYTES)
+            || self.with_phone.len() > MAX_ENTRIES
+            || self
+                .entries
+                .iter()
+                .any(|e| e.app.len() > MAX_APP_BYTES || e.name.len() > MAX_APP_BYTES)
         {
             return Err(Error::TooBig);
         }
@@ -60,12 +71,14 @@ mod tests {
         let entry = Usage {
             day: u32::MAX,
             app: app.into(),
+            name: String::new(),
             home: u64::MAX,
             internet: u64::MAX,
         };
         Snapshot {
             measured_until: u64::MAX,
             entries: vec![entry; entries],
+            with_phone: Vec::new(),
         }
     }
 

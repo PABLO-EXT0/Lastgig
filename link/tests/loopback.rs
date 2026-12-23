@@ -20,9 +20,11 @@ fn totals(app: &str, internet: u64) -> Snapshot {
         entries: vec![Usage {
             day: 20_000,
             app: app.into(),
+            name: String::new(),
             home: 7,
             internet,
         }],
+        with_phone: Vec::new(),
     }
 }
 

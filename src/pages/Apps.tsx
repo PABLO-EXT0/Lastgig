@@ -33,6 +33,8 @@ export function Apps({ wide, room, setRoom, pause }: { wide: boolean; room: Room
         </div>
       ) : (
         <>
+          {!s.apps.some((a) => a.device === room) && <p className="notice">No apps counted here yet.</p>}
+          {!s.features.acts && <p className="notice">Pausing apps isn’t ready yet.</p>}
           <div className="doors">
             {s.apps.filter((a) => a.device === room).map((a) => {
               const used = s.reading?.apps[a.id]?.monthGb ?? 0;
@@ -44,7 +46,7 @@ export function Apps({ wide, room, setRoom, pause }: { wide: boolean; room: Room
                     <small>{appStatus(s, a)}</small>
                     {a.paused && <small>{pauseWords(a)}</small>}
                   </div>
-                  {!a.group && (
+                  {!a.group && s.features.acts && (
                     <button className={a.paused ? "btn quiet" : "btn"} disabled={!s.canPause} onClick={() => (a.paused ? data.setPaused(a.id, false) : pause(a))}>
                       {a.paused ? "Open door" : "Shut door"}
                     </button>

@@ -37,6 +37,7 @@ nav button { border: 0; background: none; display: flex; align-items: center; ga
 @container (max-width: 700px) { .cols { grid-template-columns: minmax(0, 1fr); } }
 .card { background: var(--c); color: var(--ci); border-radius: var(--r); padding: 18px; display: grid; gap: 12px; align-content: start; }
 .card.below { margin-top: 14px; }
+.cols + .card { margin-top: 16px; }
 .card h3, .sheet h3 { font: var(--hf); font-size: 21px; line-height: 1.15; }
 .sub, .card small { color: var(--cs); font-size: 14px; line-height: 1.4; }
 .card small { display: block; }
@@ -152,5 +153,14 @@ dialog.sheet::backdrop { background: #0009; }
 .phone .dr.off svg { background: #1f343d; }
 .phone .tag.home { color: var(--teal); }
 .phone .tag.out { color: var(--red); }
+
+/* Pairing */
+.qr { width: 240px; max-width: 100%; background: #fff; padding: 8px; border-radius: 12px; justify-self: start; }
+.code { width: 100%; font: 13px/1.4 ui-monospace, monospace; background: transparent; border: 1.5px solid; border-radius: 12px; padding: 10px; resize: none; overflow-wrap: anywhere; }
+.line p { overflow-wrap: anywhere; }
+/* The camera shows behind the page while a code is being scanned. */
+body.scanning { background: transparent; }
+body.scanning .app { visibility: hidden; }
+.scanner { position: fixed; inset: auto 16px 32px; display: grid; gap: 10px; text-align: center; color: #fff; font: 600 16px var(--f); text-shadow: 0 0 6px #000; }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

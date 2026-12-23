@@ -60,7 +60,7 @@ export function createSampleData({ scenario = "normal", checkEnds = "leak" }: Sa
   let check: FileCheck = { phase: "idle" };
   let checkFor = 0;
 
-  const rate = (a: AppInfo) => (a.paused ? 0 : usage[a.id].rateMBs);
+  const rate = (a: AppInfo) => (a.paused ? 0 : (usage[a.id].rateMBs ?? 0));
 
   function reading(): Reading {
     const sizeGb = plan?.sizeGb ?? 200;
@@ -79,6 +79,7 @@ export function createSampleData({ scenario = "normal", checkEnds = "leak" }: Sa
     const common = {
       sample: true, plan, apps, canPause: live, rules, metered: { ...metered },
       devices: { ...devices }, router, check,
+      features: { acts: true, pausePhone: true, check: true, router: true, metered: true },
     };
     if (scenario === "stopped") return { ...common, measuring: "stopped", reading: null };
     if (scenario === "none") return { ...common, measuring: "none", reading: null };
@@ -143,7 +144,7 @@ export function createSampleData({ scenario = "normal", checkEnds = "leak" }: Sa
       plan = next;
       changed();
     },
-    setProviderLeft(gb): ProviderResult {
+    async setProviderLeft(gb): Promise<ProviderResult> {
       const sizeGb = plan?.sizeGb ?? 200;
       if (!(gb >= 0 && gb <= sizeGb)) return { kind: "out-of-range", maxGb: sizeGb };
       if (!live) return { kind: "saved" };

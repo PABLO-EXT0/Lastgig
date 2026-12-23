@@ -19,7 +19,8 @@ export interface AppInfo {
 export interface Usage {
   /** Internet use this month. */
   monthGb: number;
-  rateMBs: number;
+  /** null where the system gives no live rate. */
+  rateMBs: number | null;
 }
 
 /** Numbers measured right now. It exists only while measuring is running. */
@@ -39,6 +40,10 @@ export interface Reading {
   localRateMBs: number;
   /** Most of the internet traffic right now is going out. */
   uploading: boolean;
+  /** Each device's month, where the app rows don't add up to it. null: not current. */
+  totals?: Record<Device, number | null>;
+  /** What the numbers leave out. */
+  note?: string;
 }
 
 export type Measuring =
@@ -67,7 +72,29 @@ export interface Rules {
   pausePhone: boolean;
 }
 
-export type DeviceState = "connected" | "stopped" | "not-paired" | "needs-permission";
+export type DeviceState = "connected" | "stopped" | "out-of-date" | "not-paired" | "needs-permission";
+
+/** What this build can do; the screens leave out the rest. */
+export interface Features {
+  /** Warnings and pausing happen. */
+  acts: boolean;
+  pausePhone: boolean;
+  check: boolean;
+  router: boolean;
+  metered: boolean;
+}
+
+export interface PairedState {
+  role: Device;
+  devices: { key: string; name: string }[];
+  /** Unix milliseconds. */
+  syncedAt: number | null;
+  /** The code on screen on the PC. */
+  offer: { svg: string; text: string } | null;
+  scanning: boolean;
+  busy: boolean;
+  message: string;
+}
 
 export type FileCheck =
   | { phase: "idle" }
@@ -86,12 +113,28 @@ export type Snapshot = Measuring & {
   devices: Record<Device, DeviceState>;
   router: "unasked" | "no-answer";
   check: FileCheck;
+  features: Features;
+  /** Pairing and sync. Missing in the sample data. */
+  link?: PairedState;
 };
+
+export interface LinkActions {
+  /** PC: show a code. */
+  startPairing(): void;
+  cancelPairing(): void;
+  /** Phone: pair with a pasted or scanned code. */
+  pairWith(code: string): void;
+  scan(): void;
+  cancelScan(): void;
+  removeDevice(key: string): void;
+}
 
 export type ProviderResult =
   | { kind: "set"; otherGb: number }
   | { kind: "devices-counted-more" }
   | { kind: "saved" }
+  | { kind: "no-plan" }
+  | { kind: "failed"; reason: string }
   | { kind: "out-of-range"; maxGb: number };
 
 export interface QuotaData {
@@ -101,11 +144,12 @@ export interface QuotaData {
   setPaused(appId: string, paused: boolean): void;
   setRules(change: Partial<Rules>): void;
   setPlan(plan: Plan): void;
-  setProviderLeft(gb: number): ProviderResult;
+  setProviderLeft(gb: number): Promise<ProviderResult>;
   setMetered(system: MeteredSystem): void;
   /** Pair the phone, or ask for the permission measuring needs. */
   connectDevice(device: Device): void;
   askRouter(): void;
   startCheck(): void;
   resetCheck(): void;
+  link?: LinkActions;
 }

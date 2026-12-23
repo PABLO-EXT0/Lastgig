@@ -9,6 +9,7 @@ export const rateText = (r: number) => (r >= 0.1 ? `${r.toFixed(1)} MB/s` : r > 
 export function deviceGb(s: Snapshot, device: Device | "other"): number | null {
   if (!s.reading) return null;
   if (device === "other") return s.reading.otherGb;
+  if (s.reading.totals) return s.reading.totals[device];
   const found = s.apps.filter((a) => a.device === device).map((a) => s.reading.apps[a.id]).filter(Boolean);
   return found.length ? found.reduce((sum, u) => sum + u.monthGb, 0) : null;
 }
@@ -20,7 +21,7 @@ export function deviceRate(s: Snapshot, device: Device): number {
 
 /** What the meter says under the digits. */
 export function meterWords(s: Snapshot): [head: string, detail: string] {
-  if (s.measuring === "stopped") return ["Not measuring", "Measuring has stopped, so there is no number to show."];
+  if (s.measuring === "stopped") return ["Not measuring", "Measuring is not running, so there is no number to show."];
   if (s.measuring === "none") return ["No numbers yet", "Set up your plan and devices to start."];
   const r = s.reading;
   const head = `GB left, ${r.daysLeft} days to go`;
@@ -32,13 +33,15 @@ export function meterWords(s: Snapshot): [head: string, detail: string] {
 
 export function appStatus(s: Snapshot, a: AppInfo): string {
   const u = s.reading?.apps[a.id];
-  const state = a.paused ? "door shut" : u ? rateText(u.rateMBs) : "no reading";
+  if (!a.paused && u && u.rateMBs === null) return `${gb1(u.monthGb)} GB this month`;
+  const state = a.paused ? "door shut" : u ? rateText(u.rateMBs ?? 0) : "no reading";
   return `${gb1(u?.monthGb)} GB, ${state}`;
 }
 
 export const pauseWords = (a: AppInfo) => (a.resumes ? "Paused, picks up where it stopped" : "No internet, home network still works");
 
 export function checkWords(s: Snapshot): [title: string, body: string] {
+  if (!s.features.check) return ["The file check isn’t built yet", "It will watch a transfer between your PC and phone and show what came off your internet."];
   if (s.measuring !== "live")
     return ["The check can’t run right now", s.measuring === "stopped" ? "Measuring has stopped, so nothing can be watched." : "Nothing is being measured yet. Finish Setup first."];
   const c = s.check;
