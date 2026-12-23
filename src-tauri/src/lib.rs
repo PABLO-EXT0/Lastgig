@@ -1,6 +1,7 @@
 //! Lastgig: the app window.
 
 mod accept;
+mod app_update;
 mod check;
 mod commands;
 mod engine;
@@ -87,6 +88,7 @@ pub fn run() {
             let role = if cfg!(mobile) { Role::Phone } else { Role::Pc };
             let engine = Arc::new(Engine::open(app.path().app_data_dir()?, role)?);
             app.manage(engine.clone());
+            app.manage(app_update::State::default());
             if role == Role::Pc {
                 listen(engine.clone());
                 #[cfg(desktop)]
@@ -119,6 +121,8 @@ pub fn run() {
             helper_setup::helper_state,
             helper_setup::helper_install,
             helper_setup::helper_remove,
+            app_update::update_check,
+            app_update::update_install,
         ])
         .run(tauri::generate_context!())
         .expect("Lastgig could not start");

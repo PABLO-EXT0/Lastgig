@@ -108,6 +108,14 @@ dialog.sheet::backdrop { background: #000b; }
 .phone .meter .dg s { width: 29px; }
 .phone .meter .disc { margin: 3px 0; height: 14px; }
 .phone .meter p { font-size: 14px; line-height: 1.25; }
+/* Too little height for the whole drawing: it keeps its size and the page scrolls. */
+.hs { min-height: 250px; }
+.phone .hs { min-height: 500px; }
+.short .meter { padding: 10px 12px; }
+.short .meter .dg { font-size: 40px; padding: 6px 0 4px; }
+.short .meter .dg s { width: 28px; }
+.short .meter .disc { height: 12px; margin: 6px 6px 4px; }
+.short .meter p { font-size: 14px; line-height: 1.25; }
 .room { position: absolute; border: 0; background: #0b1d26; box-shadow: inset 0 0 0 1px #48636f; color: #fff; border-radius: 12px; padding: 6px 12px; min-height: 44px; font-size: 15px; line-height: 1.2; text-align: left; transform: translateX(-50%); white-space: nowrap; }
 .room b { font-weight: 600; }
 .phone .room { font-size: 14px; padding: 5px 9px; }

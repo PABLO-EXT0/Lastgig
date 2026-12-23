@@ -134,10 +134,9 @@ their own, without approval. What that does depends on how the file is fetched:
 - **Check for updates on Linux (AppImage) and Windows:** the signature and
   version come from the `feed` branch, not from the release. A swapped file
   fails verification and is not installed; a deleted one fails to download.
-- **Android:** nothing in the app checks the feed yet, so nothing checks a
-  swapped APK. Android refuses to install it *over* Lastgig unless it is signed
-  with the same key and is not an older version. A first install accepts an APK
-  signed by anyone.
+- **Check for updates on Android:** the same. The app checks the download
+  against the signature in the feed before Android's installer sees it, and
+  Android refuses anything not signed with the same key as the installed app.
 - **Anything downloaded by hand** (every first install, and the `.deb`, which is
   not in the feed and has no signature): nothing checks it for you. The `.deb`
   and the helper download have a `.sha256` file beside them, which catches a
@@ -154,12 +153,20 @@ run. It takes the next number. Delete the unused release if you like.
 
 ## Checking for updates
 
-- On Linux and Windows: **Setup, Check for updates**. It installs only after you
-  press **Install**, and only a newer version.
+- **Setup, Check for updates**, on Linux, Windows and Android. Nothing is
+  downloaded until you press **Install**, and only a newer version is taken.
 - A `.deb` install is told to download the new package by hand.
-- Android has no in-app update. It needs its own path (download the APK, check
-  it against the feed, hand it to Android's installer), which is not designed
-  yet. The feed already carries its link, hash and signature.
+- Android has no Tauri updater, so `src-tauri/src/app_update.rs` does it: it
+  reads the same `latest.json`, downloads the APK over https, and passes it on
+  only if it verifies against the same public key and was signed
+  (`--app-version`) as exactly the announced version and file name, which must
+  be newer than the installed one. Android's installer then asks you to confirm,
+  and checks the APK's certificate and `versionCode`
+  (`major * 1000000 + minor * 1000 + patch`).
+- The first time, Android sends you to allow Lastgig to install apps.
+- The phone can only update over a copy signed with the same key. A debug APK
+  from CI is not: remove it and install the release APK once by hand.
+- The release builds arm64 only.
 
 ## The helper
 

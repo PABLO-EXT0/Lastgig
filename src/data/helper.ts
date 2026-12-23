@@ -41,8 +41,8 @@ export function helperInstall(system: string, appPath: string): Fix {
     };
   if (appPath.includes("/.mount_"))
     return {
-      how: "For the AppImage it is a separate download. Get lastgig-helper-…-linux-x86_64.tar.gz from the releases page, then run:",
-      commands: ["tar -xzf lastgig-helper-*-linux-x86_64.tar.gz", "./lastgig-helper-*/install.sh"],
+      how: "Lastgig sets it up itself: use the button under Measuring helper on this page. If there is no button there, it is installed but stopped, so restart it:",
+      commands: ["sudo systemctl restart lastgig-helper"],
     };
   return {
     how: "This copy came without it. Build it from the source (needs Rust and clang), then run:",

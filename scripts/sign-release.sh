@@ -39,6 +39,9 @@ mv "$WORK/signed.apk" "$APK"
 "$TOOLS/aapt2" dump badging "$APK" >"$WORK/badging.txt"
 grep -F "package: name='com.lastgig.app' " "$WORK/badging.txt"
 grep -F "versionName='$RELEASE_VERSION'" "$WORK/badging.txt"
+# Android refuses a lower versionCode, so it has to follow the version.
+IFS=. read -r MAJOR MINOR PATCH <<<"$RELEASE_VERSION"
+grep -F "versionCode='$((MAJOR * 1000000 + MINOR * 1000 + PATCH))'" "$WORK/badging.txt"
 (cd "$DIR" && sha256sum "$(basename "$APK")" >"$(basename "$APK").sha256")
 
 # 2) Updater signatures (Ed25519). The CLI is the one locked in package-lock.json.

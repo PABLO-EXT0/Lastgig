@@ -22,8 +22,12 @@ lastgig-core = { path = "../core" }
 lastgig-helper-proto = { path = "../helper/proto" }
 tauri-plugin-lastgig-android = { path = "../android" }
 tauri = { version = "2", features = [] }
+# The phone checks its own update (app_update.rs): the same signature library and
+# version rules that the computers' updater uses.
+minisign-verify = "0.3"
+base64 = "0.23"
+semver = "1"
 
-# Phones have no in-app update yet, see docs/RELEASE.md.
 # The camera, to scan the PC's pairing code.
 [target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
 tauri-plugin-barcode-scanner = "2"

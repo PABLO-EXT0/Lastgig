@@ -2001,11 +2001,14 @@ dependencies = [
 name = "lastgig"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
  "if-addrs",
  "lastgig-core",
  "lastgig-helper-proto",
  "lastgig-link",
+ "minisign-verify",
  "qrcode",
+ "semver",
  "serde",
  "serde_json",
  "sha2",
@@ -3874,6 +3877,8 @@ dependencies = [
 name = "tauri-plugin-lastgig-android"
 version = "0.1.0"
 dependencies = [
+ "serde",
+ "serde_json",
  "tauri",
  "tauri-plugin",
 ]

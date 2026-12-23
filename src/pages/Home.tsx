@@ -26,7 +26,10 @@ export function Home({ wide, openRoom }: { wide: boolean; openRoom: (room: Room)
   const [w, h] = useSize(host);
   const [, meterHeight] = useSize(meter);
 
-  const meterTop = wide ? Math.max(96, h * 0.2) : 4;
+  // A phone on its side has little height: the meter moves up and gets smaller,
+  // so it stays clear of the key below it.
+  const short = wide && h < 460;
+  const meterTop = !wide ? 4 : short ? 8 : Math.max(96, h * 0.2);
   const lit = (d: Device) => {
     const own = s.apps.filter((a) => a.device === d);
     return own.length === 0 || own.some((a) => !a.paused);
@@ -76,7 +79,7 @@ export function Home({ wide, openRoom }: { wide: boolean; openRoom: (room: Room)
   };
 
   return (
-    <div className="hs" ref={host}>
+    <div className={short ? "hs short" : "hs"} ref={host}>
       <svg aria-hidden="true">
         <g dangerouslySetInnerHTML={{ __html: layout?.svg ?? "" }} />
         <g ref={moving} />

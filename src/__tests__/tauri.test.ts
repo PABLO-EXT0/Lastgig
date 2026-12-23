@@ -81,7 +81,9 @@ test("a door is shut only once the helper says so", () => {
 test("the install command is the one for how this copy was packaged", () => {
   const line = (system: string, path: string) => helperInstall(system, path).commands.join("; ");
   expect(line("linux", "/usr/bin/lastgig")).toBe("sudo /usr/lib/lastgig-helper/lastgig-helper install --app /usr/bin/lastgig");
-  expect(line("linux", "/tmp/.mount_x/usr/bin/lastgig")).toContain("install.sh");
+  // The AppImage installs its own helper, so there is nothing to download.
+  expect(helperInstall("linux", "/tmp/.mount_x/usr/bin/lastgig").how).toContain("sets it up itself");
+  expect(line("linux", "/tmp/.mount_x/usr/bin/lastgig")).not.toContain("install.sh");
   expect(line("linux", "/home/a/lastgig/target/debug/lastgig")).toContain("--any-app");
   expect(line("windows", "C:\\Program Files\\Lastgig\\lastgig.exe")).toContain('lastgig-helper-win.exe" install --app "C:\\Program Files');
   expect(line("windows", "C:\\Users\\a\\Lastgig\\lastgig.exe")).toContain("--any-app");

@@ -11,6 +11,8 @@
     <uses-permission
         android:name="android.permission.PACKAGE_USAGE_STATS"
         tools:ignore="ProtectedPermissions" />
+    <!-- Updating itself: Android still asks before anything is installed. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Lets the app name other apps that have a launcher icon. -->
     <queries>
         <intent>
@@ -22,6 +24,16 @@
     <application
         android:dataExtractionRules="@xml/lastgig_extraction"
         android:fullBackupContent="@xml/lastgig_backup">
+        <!-- Its own class, so it sits beside the FileProvider Tauri declares. -->
+        <provider
+            android:name="com.lastgig.android.UpdateProvider"
+            android:authorities="${applicationId}.update"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/lastgig_update_paths" />
+        </provider>
         <service
             android:name="com.lastgig.android.block.BlockVpnService"
             android:exported="false"

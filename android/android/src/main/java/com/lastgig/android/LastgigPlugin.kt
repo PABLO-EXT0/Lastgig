@@ -45,6 +45,17 @@ class CopyArgs {
 }
 
 @InvokeArg
+class FetchArgs {
+    var url: String = ""
+    var limit: Long = 0
+}
+
+@InvokeArg
+class InstallArgs {
+    var version: String = ""
+}
+
+@InvokeArg
 class PauseArgs {
     var apps: Array<String> = emptyArray()
     var replaceOtherVpn: Boolean = false
@@ -55,6 +66,7 @@ class PauseArgs {
 class LastgigPlugin(private val activity: Activity) : Plugin(activity) {
     private val usage = Usage(activity)
     private val blocker: Blocker = VpnBlocker
+    private val update = AppUpdate(activity)
 
     /**
      * The screen is dark whatever the phone's theme, so the system bars need light
@@ -120,6 +132,45 @@ class LastgigPlugin(private val activity: Activity) : Plugin(activity) {
             val clipboard = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             clipboard.setPrimaryClip(ClipData.newPlainText("Lastgig test", text))
             invoke.resolve()
+        }
+    }
+
+    // The four below are for the app's own update. Rust calls them; they are not
+    // in the plugin's permissions, so the web page can't.
+
+    @Command
+    fun fetchText(invoke: Invoke) {
+        val args = invoke.parseArgs(FetchArgs::class.java)
+        inBackground(invoke) { JSObject().also { it.put("text", update.text(args.url, args.limit)) } }
+    }
+
+    @Command
+    fun downloadUpdate(invoke: Invoke) {
+        val args = invoke.parseArgs(FetchArgs::class.java)
+        inBackground(invoke) { JSObject().also { it.put("path", update.download(args.url, args.limit)) } }
+    }
+
+    @Command
+    fun mayInstall(invoke: Invoke) {
+        activity.runOnUiThread {
+            try {
+                invoke.resolve(JSObject().also { it.put("allowed", update.mayInstall()) })
+            } catch (e: Exception) {
+                invoke.reject("Allow Lastgig under Settings, Install unknown apps. ${e.message}")
+            }
+        }
+    }
+
+    @Command
+    fun installUpdate(invoke: Invoke) {
+        val version = invoke.parseArgs(InstallArgs::class.java).version
+        activity.runOnUiThread {
+            try {
+                update.install(version)
+                invoke.resolve()
+            } catch (e: Exception) {
+                invoke.reject("${e.javaClass.simpleName}: ${e.message}")
+            }
         }
     }
 
