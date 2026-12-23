@@ -295,10 +295,70 @@
       "type": "string",
       "oneOf": [
         {
-          "description": "Nothing yet: the plugin offers the interface no commands.",
+          "description": "Enables the copy_text command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-copy-text",
+          "markdownDescription": "Enables the copy_text command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the copy_text command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-copy-text",
+          "markdownDescription": "Denies the copy_text command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the download_test_file command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-download-test-file",
+          "markdownDescription": "Enables the download_test_file command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the download_test_file command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-download-test-file",
+          "markdownDescription": "Denies the download_test_file command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the open_usage_access command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-open-usage-access",
+          "markdownDescription": "Enables the open_usage_access command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the open_usage_access command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-open-usage-access",
+          "markdownDescription": "Denies the open_usage_access command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the snapshot command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-snapshot",
+          "markdownDescription": "Enables the snapshot command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the snapshot command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-snapshot",
+          "markdownDescription": "Denies the snapshot command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the usage_access command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-usage-access",
+          "markdownDescription": "Enables the usage_access command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the usage_access command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-usage-access",
+          "markdownDescription": "Denies the usage_access command without any pre-configured scope."
+        },
+        {
+          "description": "The phone usage test: read usage totals, download the test file, copy the result.\n#### This default permission set includes:\n\n- `allow-usage-access`\n- `allow-open-usage-access`\n- `allow-snapshot`\n- `allow-download-test-file`\n- `allow-copy-text`",
           "type": "string",
           "const": "default",
-          "markdownDescription": "Nothing yet: the plugin offers the interface no commands."
+          "markdownDescription": "The phone usage test: read usage totals, download the test file, copy the result.\n#### This default permission set includes:\n\n- `allow-usage-access`\n- `allow-open-usage-access`\n- `allow-snapshot`\n- `allow-download-test-file`\n- `allow-copy-text`"
         }
       ]
     }

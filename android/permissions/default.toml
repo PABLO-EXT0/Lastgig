@@ -1,5 +1,11 @@
 "$schema" = "schemas/schema.json"
 
 [default]
-description = "Nothing yet: the plugin offers the interface no commands."
-permissions = []
+description = "The phone usage test: read usage totals, download the test file, copy the result."
+permissions = [
+  "allow-usage-access",
+  "allow-open-usage-access",
+  "allow-snapshot",
+  "allow-download-test-file",
+  "allow-copy-text",
+]
