@@ -1,0 +1,12 @@
+[package]
+name = "lastgig-helper-linux"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+
+# The workspace is built and tested on every system, so anything that only
+# builds on one goes here.
+[target.'cfg(target_os = "linux")'.dependencies]

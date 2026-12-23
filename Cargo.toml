@@ -1,0 +1,19 @@
+[workspace]
+resolver = "2"
+members = [
+    "src-tauri",
+    "core",
+    "helper/linux",
+    "helper/windows",
+    "android",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+authors = ["PABLO-EXT0"]
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"

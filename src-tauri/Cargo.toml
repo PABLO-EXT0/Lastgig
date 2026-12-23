@@ -1,0 +1,18 @@
+[package]
+name = "lastgig"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+publish = false
+
+[lib]
+name = "lastgig_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+lastgig-core = { path = "../core" }
+tauri-plugin-lastgig-android = { path = "../android" }
+tauri = { version = "2", features = [] }
