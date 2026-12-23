@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "src-tauri",
     "core",
+    "helper/proto",
     "helper/linux",
     "helper/windows",
     "android",

@@ -15,6 +15,12 @@ use serde::{Deserialize, Serialize};
 mod monitor;
 #[cfg(target_os = "linux")]
 pub use monitor::Monitor;
+#[cfg(target_os = "linux")]
+mod pause;
+#[cfg(target_os = "linux")]
+pub use pause::Pauser;
+#[cfg(target_os = "linux")]
+pub mod service;
 
 /// Bytes one app moved to or from one address since the previous record.
 ///

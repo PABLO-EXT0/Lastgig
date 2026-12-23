@@ -1,0 +1,31 @@
+# Written by `lastgig-helper install`, which fills in the last words of
+# ExecStart.
+[Unit]
+Description=Lastgig helper: measures traffic per app and pauses apps
+
+[Service]
+ExecStart=@EXEC@ run @ARGS@
+Restart=always
+RestartSec=2
+# A helper that hangs is killed, so that its pauses do not stay.
+WatchdogSec=30
+NotifyAccess=main
+
+CapabilityBoundingSet=CAP_BPF CAP_PERFMON CAP_NET_ADMIN CAP_SYS_PTRACE CAP_DAC_READ_SEARCH CAP_CHOWN
+NoNewPrivileges=yes
+RuntimeDirectory=lastgig
+RuntimeDirectoryMode=0755
+ProtectSystem=strict
+ProtectHome=read-only
+RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelModules=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target
