@@ -7,11 +7,16 @@ WEBKIT_DISABLE_DMABUF_RENDERER=1 target/release/lastgig &
 APP=$!
 trap 'kill "$APP" 2>/dev/null || true' EXIT
 
+# The title, not the class: GTK also makes a hidden helper window with that class.
+window() {
+  xwininfo -root -tree | grep -E '^ *0x[0-9a-f]+ "Lastgig":'
+}
+
 for _ in $(seq 60); do
-  xwininfo -root -tree | grep -q '"Lastgig"' && break
+  window >/dev/null && break
   sleep 1
 done
-xwininfo -root -tree | grep '"Lastgig"'
 sleep 5
 kill -0 "$APP"
+window
 echo "Window is open"
