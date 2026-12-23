@@ -1,0 +1,14 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "linux": {
+      "deb": {
+        "files": {
+          "/usr/lib/lastgig-helper/lastgig-helper": "../target/x86_64-unknown-linux-musl/release/lastgig-helper"
+        },
+        "postInstallScript": "deb/postinst",
+        "preRemoveScript": "deb/prerm"
+      }
+    }
+  }
+}

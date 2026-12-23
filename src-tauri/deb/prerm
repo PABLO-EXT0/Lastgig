@@ -1,0 +1,21 @@
+#!/bin/sh
+# Removes the helper service, which lifts every pause. Runs as root. An upgrade
+# keeps it: postinst replaces it.
+set -e
+
+case "$1" in
+  remove | deconfigure) ;;
+  *) exit 0 ;;
+esac
+
+UNIT=/etc/systemd/system/lastgig-helper.service
+INSTALLED=/usr/local/lib/lastgig/lastgig-helper
+[ -e "$UNIT" ] || [ -e "$INSTALLED" ] || exit 0
+
+if [ -d /run/systemd/system ]; then
+  /usr/lib/lastgig-helper/lastgig-helper uninstall
+else
+  # Nothing is running; only the files and the start-at-boot link are left.
+  rm -f "$UNIT" "$INSTALLED" \
+    /etc/systemd/system/multi-user.target.wants/lastgig-helper.service
+fi

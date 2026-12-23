@@ -71,7 +71,8 @@ jobs:
             pkg-config \
             libgtk-3-dev \
             libxdo-dev \
-            libfuse2
+            libfuse2 \
+            clang
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
@@ -80,6 +81,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: stable
+          targets: x86_64-unknown-linux-musl
 
       - name: Stamp the version and test
         run: |
@@ -93,9 +95,13 @@ jobs:
         env:
           APPIMAGE_EXTRACT_AND_RUN: "1"
         run: |
-          npx tauri build --bundles appimage,deb
+          # The helper is linked statically, to run on any distribution.
+          cargo build --release -p lastgig-helper-linux --target x86_64-unknown-linux-musl --bin lastgig-helper
+          npx tauri build --bundles appimage,deb --config src-tauri/tauri.helper-linux.conf.json
           mkdir dist-artifacts
           cp target/release/bundle/appimage/*.AppImage target/release/bundle/deb/*.deb dist-artifacts/
+          scripts/package-helper.sh "$RELEASE_VERSION" \
+            target/x86_64-unknown-linux-musl/release/lastgig-helper dist-artifacts
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -126,7 +132,9 @@ jobs:
         run: |
           npm ci
           node scripts/stamp-version.mjs
-          npx tauri build --bundles nsis
+          RUSTFLAGS="-C target-feature=+crt-static" \
+            cargo build --release -p lastgig-helper-windows --bin lastgig-helper-win
+          npx tauri build --bundles nsis --config src-tauri/tauri.helper-windows.conf.json
           mkdir dist-artifacts
           cp target/release/bundle/nsis/*-setup.exe dist-artifacts/
 
@@ -174,6 +182,9 @@ jobs:
           npx tauri android init --ci
           # The generated project carries Tauri's logo; put Lastgig's icon over it.
           cp -r src-tauri/icons/android/. src-tauri/gen/android/app/src/main/res/
+          # Tauri's own drawables, which the icon copied above does not use.
+          rm -f src-tauri/gen/android/app/src/main/res/drawable/ic_launcher_background.xml \
+            src-tauri/gen/android/app/src/main/res/drawable-v24/ic_launcher_foreground.xml
           npx tauri android build --apk --target aarch64
           APK=$(find src-tauri/gen/android/app/build/outputs/apk -type f -name '*-release*.apk' | head -n 1)
           test -n "$APK" || { echo "Missing built release APK" >&2; exit 1; }
@@ -247,6 +258,12 @@ jobs:
         with:
           persist-credentials: false
 
+      # An old commit must not be released, say from a run left waiting.
+      - name: Refuse unless this commit is the head of main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/check-main-head.sh
+
       - name: Refuse to replace the feed with the same or an older version
         run: |
           set -euo pipefail
@@ -289,8 +306,7 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          mkdir final-release
-          find release-assets -type f ! -name release-notes.txt -exec cp {} final-release/ \;
+          scripts/collect-release.sh release-assets final-release
           scripts/sign-release.sh final-release
 
       - name: Publish the release
@@ -306,6 +322,7 @@ jobs:
           cat "$RUNNER_TEMP/latest.json"
           printf '%s\n' "$NOTES" > "$RUNNER_TEMP/notes.md"
 
+          scripts/check-main-head.sh
           gh release create "$TAG" final-release/* \
             --repo "$REPO" \
             --target "$GITHUB_SHA" \

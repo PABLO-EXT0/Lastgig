@@ -111,6 +111,8 @@ jobs:
           cache: npm
 
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-musl
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -121,10 +123,14 @@ jobs:
           APPIMAGE_EXTRACT_AND_RUN: "1"
         run: |
           npm ci
-          npx tauri build --bundles appimage,deb
+          cargo build --release --locked -p lastgig-helper-linux --target x86_64-unknown-linux-musl --bin lastgig-helper
+          npx tauri build --bundles appimage,deb --config src-tauri/tauri.helper-linux.conf.json
 
       - name: Check that the window opens
         run: xvfb-run -a bash .github/scripts/linux-smoke.sh
+
+      - name: Check that the helper installs and is removed
+        run: bash .github/scripts/linux-helper-smoke.sh
 
       - uses: actions/upload-artifact@v4
         with:
@@ -156,7 +162,9 @@ jobs:
         shell: bash
         run: |
           npm ci
-          npx tauri build --bundles nsis
+          RUSTFLAGS="-C target-feature=+crt-static" \
+            cargo build --release --locked -p lastgig-helper-windows --bin lastgig-helper-win
+          npx tauri build --bundles nsis --config src-tauri/tauri.helper-windows.conf.json
 
       - name: Check that the window opens
         shell: pwsh
@@ -175,6 +183,10 @@ jobs:
           if ($app.MainWindowTitle -ne "Lastgig") { throw "No Lastgig window" }
           Write-Host "Window is open"
           Stop-Process -Id $app.Id
+
+      - name: Check that the helper installs and is removed
+        shell: pwsh
+        run: .github/scripts/windows-helper-smoke.ps1
 
       - uses: actions/upload-artifact@v4
         with:
@@ -220,6 +232,9 @@ jobs:
           npx tauri android init --ci
           # The generated project carries Tauri's logo; put Lastgig's icon over it.
           cp -r src-tauri/icons/android/. src-tauri/gen/android/app/src/main/res/
+          # Tauri's own drawables, which the icon copied above does not use.
+          rm -f src-tauri/gen/android/app/src/main/res/drawable/ic_launcher_background.xml \
+            src-tauri/gen/android/app/src/main/res/drawable-v24/ic_launcher_foreground.xml
 
       - name: Build debug APK (aarch64)
         run: |

@@ -1,0 +1,14 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "resources": {
+      "../target/release/lastgig-helper-win.exe": "lastgig-helper-win.exe"
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "perMachine",
+        "installerHooks": "nsis/helper-hooks.nsh"
+      }
+    }
+  }
+}

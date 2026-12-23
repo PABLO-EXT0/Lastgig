@@ -15,6 +15,19 @@ which GitHub caches for about 5 minutes. The first release takes the version in
 `src-tauri/tauri.conf.json`; later ones add one to the last patch number. To
 start a new minor or major version, raise the number in `tauri.conf.json`.
 
+### Before you approve
+
+- **Check the commit.** Anyone, or anything, with write access to `main` can
+  change the workflow itself, and the approved job runs what the commit says,
+  with the signing secrets. On the run's page, open the commit and read what
+  changed since the last release, `.github/` and `scripts/` above all.
+- The job refuses to publish if `main` has moved on since the run started. Start
+  a new run then.
+- **The approval is not tied to a person at a screen.** Any token or `gh` login
+  of the required reviewer can approve the deployment through the API. Keep such
+  tokens and logins away from AI agents and automated tools, on every computer
+  and in every cloud session they use.
+
 ## GitHub settings it relies on
 
 ### Environment `release`
@@ -111,6 +124,9 @@ stored at repository level.
 login on the owner's computer, for one), can change the ruleset, add a deploy
 key or change the environment, and then change the feed without any review.
 
+**Write access to `main`.** Whoever has it can change the workflow, these
+checks included, and waits only for your approval. See "Before you approve".
+
 **The releases page.** Anyone, or any workflow, with write access can replace or
 delete the files on a `lastgig-v<version>` release, or publish a release of
 their own, without approval. What that does depends on how the file is fetched:
@@ -123,7 +139,10 @@ their own, without approval. What that does depends on how the file is fetched:
   with the same key and is not an older version. A first install accepts an APK
   signed by anyone.
 - **Anything downloaded by hand** (every first install, and the `.deb`, which is
-  not in the feed and has no signature): nothing checks it for you.
+  not in the feed and has no signature): nothing checks it for you. The `.deb`
+  and the helper download have a `.sha256` file beside them, which catches a
+  broken download but not a swapped one: whoever can replace one can replace
+  both.
 
 So the approval protects the update feed and the signing keys, not the
 downloads on the releases page.
@@ -142,6 +161,32 @@ run. It takes the next number. Delete the unused release if you like.
   it against the feed, hand it to Android's installer), which is not designed
   yet. The feed already carries its link, hash and signature.
 
-## Not done yet
+## The helper
 
-- The packages do not include the helper.
+The helper is the service with admin rights that measures and pauses. Removing
+it, in any of these ways, lifts every pause.
+
+- **Windows:** the installer installs for all users, asks for admin rights, and
+  installs the service for the account that runs it. Uninstalling Lastgig
+  removes it. If a standard user enters another account's admin password, the
+  service lets in that admin account and not theirs.
+- **`.deb`:** installing the package installs the service for the user who ran
+  `sudo apt install`, and only `/usr/bin/lastgig` may talk to it. Removing the
+  package removes it. Without `sudo` or `pkexec`, it prints the command to run.
+- **AppImage:** download `lastgig-helper-<version>-linux-x86_64.tar.gz` from the
+  release, then:
+
+  ```sh
+  sha256sum -c lastgig-helper-<version>-linux-x86_64.tar.gz.sha256
+  tar -xzf lastgig-helper-<version>-linux-x86_64.tar.gz
+  ./lastgig-helper-<version>/install.sh
+  ```
+
+  `uninstall.sh` in the same folder removes it. It needs systemd and Linux 5.12
+  or later. It installs with `--any-app`, so any program of yours may talk to it.
+  The AppImage's updates do not update the helper: run the newer `install.sh`.
+
+A package built by hand (`npm run tauri build`) has no helper. The release adds
+it with `--config src-tauri/tauri.helper-linux.conf.json` or
+`src-tauri/tauri.helper-windows.conf.json`, after building the helper the way
+`release.yml` does.
