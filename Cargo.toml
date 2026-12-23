@@ -6,6 +6,7 @@ members = [
     "helper/linux",
     "helper/windows",
     "android",
+    "link",
 ]
 
 [workspace.package]
