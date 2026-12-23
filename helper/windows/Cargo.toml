@@ -9,7 +9,13 @@ publish = false
 name = "lastgig-measure-test"
 path = "src/bin/measure_test.rs"
 
+# The service. Installed as lastgig-helper.exe.
+[[bin]]
+name = "lastgig-helper-win"
+path = "src/bin/helper.rs"
+
 [dependencies]
+lastgig-helper-proto = { path = "../proto" }
 serde = { workspace = true }
 
 # The workspace is built and tested on every system, so anything that only
@@ -19,8 +25,16 @@ windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_NetworkManagement_IpHelper",
     "Win32_NetworkManagement_Ndis",
+    "Win32_NetworkManagement_WindowsFilteringPlatform",
     "Win32_Networking_WinSock",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
     "Win32_System_Diagnostics_Etw",
+    "Win32_System_IO",
+    "Win32_System_Pipes",
+    "Win32_System_Rpc",
+    "Win32_System_Services",
     "Win32_System_Threading",
     "Win32_System_Time",
 ] }

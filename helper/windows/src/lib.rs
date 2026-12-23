@@ -9,12 +9,17 @@
 
 pub mod addr;
 pub mod events;
+pub mod filters;
 pub mod record;
 pub mod verdict;
 
 #[cfg(target_os = "windows")]
 pub mod etw;
 #[cfg(target_os = "windows")]
+pub mod service;
+#[cfg(target_os = "windows")]
 mod sys;
+#[cfg(target_os = "windows")]
+mod wfp;
 
 pub use record::Record;

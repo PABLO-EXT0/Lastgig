@@ -15,6 +15,11 @@ impl Locals {
         self.0.iter().map(|(ip, _)| *ip)
     }
 
+    /// Each address with its prefix length.
+    pub fn with_prefixes(&self) -> impl Iterator<Item = (IpAddr, u8)> + '_ {
+        self.0.iter().copied()
+    }
+
     /// One of this computer's own addresses, loopback included.
     pub fn is_own(&self, ip: IpAddr) -> bool {
         let ip = ip.to_canonical();
