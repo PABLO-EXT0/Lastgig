@@ -381,5 +381,7 @@ fn saved_across_restarts() {
     assert_eq!(o.apps[0].name, "A");
     assert_eq!(o.apps[0].paused, Some(PauseReason::Manual));
     assert_eq!(core.history(now).unwrap().len(), 6);
+    // Windows can't delete a file that is still open.
+    drop(core);
     std::fs::remove_file(&path).unwrap();
 }
