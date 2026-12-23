@@ -17,9 +17,10 @@
 
 ## Measuring results
 CI builds both tools and runs them on GitHub's machines. The run steps never fail
-the job, so read the `lastgig-measure-result-*` artifacts for pass or fail. A
-pass there says nothing about a real PC with its own network card, VPN or
-antivirus. The phone test has not been run on a phone.
+the job, so read the `lastgig-measure-result-*` artifacts for pass or fail.
+First run (commit 3b1c2dc): Linux 6 checks passed, 0 failed; Windows 8 passed,
+0 failed, IPv6 skipped (no route). That says nothing about a real PC with its own
+network card, VPN or antivirus. The phone test has not been run on a phone.
 
 ## Next
 1. PABLO runs the two tools and the phone test on their devices, and sees the results.
