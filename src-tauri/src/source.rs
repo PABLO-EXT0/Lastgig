@@ -272,10 +272,11 @@ mod tests {
         }
     }
 
-    fn until(what: impl Fn() -> bool) {
+    #[track_caller]
+    fn until(helper: &Helper, what: impl Fn() -> bool) {
         let end = Instant::now() + Duration::from_secs(15);
         while !what() {
-            assert!(Instant::now() < end, "timed out");
+            assert!(Instant::now() < end, "timed out, {:?}", helper.state());
             thread::sleep(Duration::from_millis(20));
         }
     }
@@ -316,13 +317,13 @@ mod tests {
             Ok(Client::over(stream))
         });
         helper.set_paused(&["/bin/a".into()]);
-        until(|| helper.state().paused == ["/bin/a"]);
+        until(&helper, || helper.state().paused == ["/bin/a"]);
         assert!(helper.take().is_some());
 
         up.store(false, Ordering::SeqCst);
         stop.store(true, Ordering::SeqCst);
         let listener = server.join().unwrap();
-        until(|| !helper.state().connected);
+        until(&helper, || !helper.state().connected);
         assert!(helper.take().is_none());
         assert!(helper.state().paused.is_empty());
 
@@ -331,7 +332,7 @@ mod tests {
         let stop = Arc::new(AtomicBool::new(false));
         let server = serve(listener, paused.clone(), stop.clone());
         up.store(true, Ordering::SeqCst);
-        until(|| paused.lock().unwrap().contains("/bin/a"));
+        until(&helper, || paused.lock().unwrap().contains("/bin/a"));
         stop.store(true, Ordering::SeqCst);
         server.join().unwrap();
     }

@@ -132,6 +132,18 @@ jobs:
       - name: Check that the helper installs and is removed
         run: bash .github/scripts/linux-helper-smoke.sh
 
+      - name: Package the helper for the AppImage
+        run: |
+          version=$(node -p 'require("./package.json").version')
+          scripts/package-helper.sh "$version" target/x86_64-unknown-linux-musl/release/lastgig-helper helper-download
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lastgig-helper-linux
+          path: helper-download/*.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
       - uses: actions/upload-artifact@v4
         with:
           name: lastgig-linux

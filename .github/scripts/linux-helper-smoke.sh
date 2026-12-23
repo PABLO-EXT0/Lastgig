@@ -12,6 +12,8 @@ running() {
     sudo journalctl -u lastgig-helper --no-pager | tail -n 40
     return 1
   }
+  # What it says it cannot do, if anything.
+  sudo journalctl -u lastgig-helper --no-pager | tail -n 20
 }
 removed() {
   if systemctl is-active lastgig-helper; then return 1; fi
