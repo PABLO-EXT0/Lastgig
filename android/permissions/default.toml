@@ -1,11 +1,15 @@
 "$schema" = "schemas/schema.json"
 
 [default]
-description = "The phone usage test: read usage totals, download the test file, copy the result."
+description = "Read usage totals, run the usage test, and pause or resume apps."
 permissions = [
   "allow-usage-access",
   "allow-open-usage-access",
   "allow-snapshot",
   "allow-download-test-file",
   "allow-copy-text",
+  "allow-pause-status",
+  "allow-pausable-apps",
+  "allow-set-paused",
+  "allow-resume-all",
 ]

@@ -1,6 +1,6 @@
 ## Default Permission
 
-The phone usage test: read usage totals, download the test file, copy the result.
+Read usage totals, run the usage test, and pause or resume apps.
 
 #### This default permission set includes the following:
 
@@ -9,6 +9,10 @@ The phone usage test: read usage totals, download the test file, copy the result
 - `allow-snapshot`
 - `allow-download-test-file`
 - `allow-copy-text`
+- `allow-pause-status`
+- `allow-pausable-apps`
+- `allow-set-paused`
+- `allow-resume-all`
 
 ## Permission Table
 
@@ -93,6 +97,110 @@ Enables the open_usage_access command without any pre-configured scope.
 <td>
 
 Denies the open_usage_access command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`lastgig-android:allow-pausable-apps`
+
+</td>
+<td>
+
+Enables the pausable_apps command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`lastgig-android:deny-pausable-apps`
+
+</td>
+<td>
+
+Denies the pausable_apps command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`lastgig-android:allow-pause-status`
+
+</td>
+<td>
+
+Enables the pause_status command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`lastgig-android:deny-pause-status`
+
+</td>
+<td>
+
+Denies the pause_status command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`lastgig-android:allow-resume-all`
+
+</td>
+<td>
+
+Enables the resume_all command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`lastgig-android:deny-resume-all`
+
+</td>
+<td>
+
+Denies the resume_all command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`lastgig-android:allow-set-paused`
+
+</td>
+<td>
+
+Enables the set_paused command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`lastgig-android:deny-set-paused`
+
+</td>
+<td>
+
+Denies the set_paused command without any pre-configured scope.
 
 </td>
 </tr>

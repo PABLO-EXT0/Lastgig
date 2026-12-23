@@ -71,6 +71,9 @@ class Usage(private val context: Context) {
                 val row = JSObject()
                 row.put("uid", uid)
                 row.put("label", label(uid))
+                val packages = JSONArray()
+                context.packageManager.getPackagesForUid(uid)?.forEach { packages.put(it) }
+                row.put("packages", packages)
                 row.put("rx", sum[0])
                 row.put("tx", sum[1])
                 rows.put(row)

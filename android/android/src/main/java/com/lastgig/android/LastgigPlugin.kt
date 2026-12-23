@@ -1,22 +1,31 @@
 package com.lastgig.android
 
+import android.Manifest
 import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.webkit.WebView
+import androidx.activity.result.ActivityResult
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
+import app.tauri.annotation.ActivityCallback
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
+import com.lastgig.android.block.Blocker
+import com.lastgig.android.block.VpnBlocker
+import org.json.JSONArray
 import kotlin.concurrent.thread
 
 @InvokeArg
@@ -34,10 +43,17 @@ class CopyArgs {
     var text: String = ""
 }
 
+@InvokeArg
+class PauseArgs {
+    var apps: Array<String> = emptyArray()
+    var replaceOtherVpn: Boolean = false
+}
+
 /** The phone side of Lastgig. */
 @TauriPlugin
 class LastgigPlugin(private val activity: Activity) : Plugin(activity) {
     private val usage = Usage(activity)
+    private val blocker: Blocker = VpnBlocker
 
     /**
      * The screen is dark whatever the phone's theme, so the system bars need light
@@ -103,6 +119,112 @@ class LastgigPlugin(private val activity: Activity) : Plugin(activity) {
             val clipboard = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             clipboard.setPrimaryClip(ClipData.newPlainText("Lastgig test", text))
             invoke.resolve()
+        }
+    }
+
+    @Command
+    fun pauseStatus(invoke: Invoke) {
+        activity.runOnUiThread { resolvePause(invoke, null) }
+    }
+
+    /** Apps with a launcher icon, which are the ones that can be offered for pausing. */
+    @Command
+    fun pausableApps(invoke: Invoke) {
+        inBackground(invoke) {
+            val packages = activity.packageManager
+            val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            val rows = JSONArray()
+            packages.queryIntentActivities(launcher, 0)
+                .map { it.activityInfo.applicationInfo }
+                .distinctBy { it.packageName }
+                .filter { it.packageName != activity.packageName }
+                .map { packages.getApplicationLabel(it).toString() to it }
+                .sortedBy { it.first.lowercase() }
+                .forEach { (label, app) ->
+                    val row = JSObject()
+                    row.put("package", app.packageName)
+                    row.put("label", label)
+                    row.put("uid", app.uid)
+                    rows.put(row)
+                }
+            JSObject().also { it.put("apps", rows) }
+        }
+    }
+
+    /** The whole list of paused apps. Call it only from something the user tapped. */
+    @Command
+    fun setPaused(invoke: Invoke) {
+        val args = invoke.parseArgs(PauseArgs::class.java)
+        activity.runOnUiThread {
+            try {
+                val apps = args.apps.toSet() - activity.packageName
+                if (apps.isEmpty()) {
+                    blocker.unblock()
+                    resolvePause(invoke, "off")
+                } else if (blocker.status().apps.isNotEmpty()) {
+                    startPause(invoke, apps)
+                } else if (blocker.otherVpnActive(activity) && !args.replaceOtherVpn) {
+                    // Stop here: even asking Android for consent can drop the other VPN.
+                    resolvePause(invoke, "otherVpn")
+                } else {
+                    val consent = blocker.consentIntent(activity)
+                    if (consent == null) {
+                        startPause(invoke, apps)
+                    } else {
+                        startActivityForResult(invoke, consent, "vpnConsent")
+                    }
+                }
+            } catch (e: Exception) {
+                invoke.reject("${e.javaClass.simpleName}: ${e.message}")
+            }
+        }
+    }
+
+    @ActivityCallback
+    fun vpnConsent(invoke: Invoke, result: ActivityResult) {
+        if (result.resultCode == Activity.RESULT_OK) {
+            val apps = invoke.parseArgs(PauseArgs::class.java).apps.toSet() - activity.packageName
+            startPause(invoke, apps)
+        } else {
+            resolvePause(invoke, "denied")
+        }
+    }
+
+    @Command
+    fun resumeAll(invoke: Invoke) {
+        activity.runOnUiThread {
+            blocker.unblock()
+            resolvePause(invoke, "off")
+        }
+    }
+
+    private fun startPause(invoke: Invoke, apps: Set<String>) {
+        blocker.block(activity, apps) { error ->
+            if (error == null) {
+                resolvePause(invoke, "on")
+                askToNotify()
+            } else {
+                invoke.reject(error)
+            }
+        }
+    }
+
+    private fun resolvePause(invoke: Invoke, outcome: String?) {
+        val status = blocker.status()
+        val result = JSObject()
+        result.put("outcome", outcome ?: if (status.apps.isEmpty()) "off" else "on")
+        result.put("paused", JSONArray(status.apps))
+        result.put("otherVpn", blocker.otherVpnActive(activity))
+        status.endedBy?.let { result.put("endedBy", it) }
+        invoke.resolve(result)
+    }
+
+    /** Without this the "Resume all" notification stays hidden. Pausing works either way. */
+    private fun askToNotify() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        val permission = Manifest.permission.POST_NOTIFICATIONS
+        if (ContextCompat.checkSelfPermission(activity, permission) != PackageManager.PERMISSION_GRANTED) {
+            ActivityCompat.requestPermissions(activity, arrayOf(permission), 0)
         }
     }
 

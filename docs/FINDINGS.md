@@ -17,3 +17,22 @@
 - Android 17: apps targeting API 37 need ACCESS_LOCAL_NETWORK to talk to the PC (doc).
 
 Mockup source: /mnt/project-files/mockup/apps/quota/ (open index.html through a small web server or directly). Every number is a sample; "Lastgig" is a placeholder name.
+
+## Tested on PABLO's phone
+
+vivo V2318, Android 16, on Wi-Fi with a VPN app running.
+
+- A 10 MB download was measured 2.44% over its size.
+- Android's totals were complete 5.1 s after the download ended.
+
+One run on one phone: mobile data and larger files are not tested.
+
+## Phone pausing (built, not yet tried on a phone)
+
+- Only the paused apps are put into Lastgig's VPN, and nothing they send is forwarded. Other apps are outside it.
+- Private, link-local and multicast addresses are not routed into it, so the home network should keep working. A home device reached by a public IPv6 address is cut off too.
+- It takes the one VPN slot. With another VPN app on (PABLO's phone has one), pausing disconnects it, so the app asks first. Resuming frees the slot but does not switch the other VPN back on.
+- Nothing is saved: if the service or app stops, or the phone restarts, nothing is paused. Always-on VPN is turned down.
+- Traffic another app carries for a paused one (Android's download manager, push messages) is not blocked. Apps that share a user ID pause together.
+
+To check on the phone: a paused app has no internet and others do; it still reaches a device at home; "Resume all" and switching the VPN off in Settings both lift it; with the other VPN on, nothing changes until confirmed.

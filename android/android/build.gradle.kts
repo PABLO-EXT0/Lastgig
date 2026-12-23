@@ -23,5 +23,7 @@ android {
 
 dependencies {
     implementation(project(":tauri-android"))
+    implementation("androidx.activity:activity:1.8.0")
     implementation("androidx.core:core:1.13.1")
+    testImplementation("junit:junit:4.13.2")
 }
