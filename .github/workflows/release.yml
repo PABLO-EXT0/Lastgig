@@ -98,6 +98,8 @@ jobs:
           # The helper is linked statically, to run on any distribution.
           cargo build --release -p lastgig-helper-linux --target x86_64-unknown-linux-musl --bin lastgig-helper
           npx tauri build --bundles appimage,deb --config src-tauri/tauri.helper-linux.conf.json
+          # The app installs this copy itself, so a release must not lack it.
+          bash .github/scripts/appimage-helper.sh
           mkdir dist-artifacts
           cp target/release/bundle/appimage/*.AppImage target/release/bundle/deb/*.deb dist-artifacts/
           scripts/package-helper.sh "$RELEASE_VERSION" \

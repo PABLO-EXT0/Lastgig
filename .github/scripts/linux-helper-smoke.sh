@@ -35,3 +35,14 @@ running
 grep -F -- "--uid $(id -u) --any-app" "$UNIT"
 "$work"/lastgig-helper-0.0.0/uninstall.sh
 removed
+
+# What the app does for the AppImage, with sudo in place of pkexec.
+helper=target/x86_64-unknown-linux-musl/release/lastgig-helper
+script=$(grep -v -e '^#' -e '^$' src-tauri/src/helper_setup/setup.sh)
+# The redirect is meant to be read as this user, as pkexec is handed it.
+# shellcheck disable=SC2024
+sudo sh -c "$script" sh "$(sha256sum <"$helper" | cut -d' ' -f1)" <"$helper"
+running
+grep -F -- "--uid $(id -u) --any-app" "$UNIT"
+sudo "$BINARY" uninstall
+removed

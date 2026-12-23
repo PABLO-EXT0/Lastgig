@@ -6,6 +6,7 @@ mod commands;
 mod engine;
 #[cfg(test)]
 mod engine_tests;
+mod helper_setup;
 mod net;
 mod source;
 mod storage;
@@ -115,6 +116,9 @@ pub fn run() {
             commands::check_start,
             commands::check_stop,
             commands::check_reset,
+            helper_setup::helper_state,
+            helper_setup::helper_install,
+            helper_setup::helper_remove,
         ])
         .run(tauri::generate_context!())
         .expect("Lastgig could not start");

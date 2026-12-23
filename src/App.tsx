@@ -6,6 +6,7 @@ import { Check } from "./pages/Check";
 import { Home, type Room } from "./pages/Home";
 import { Rules } from "./pages/Rules";
 import { Setup } from "./pages/Setup";
+import { HelperSetup } from "./ui/HelperSetup";
 import { Icon, TABS, type Tab } from "./ui/icons";
 import { Notices } from "./ui/Notices";
 import { OtherVpnSheet, VpnSheet } from "./ui/Sheet";
@@ -66,6 +67,7 @@ function Shell({ start }: { start: Tab }) {
         {tab === "check" && <Check wide={wide} pause={pause} />}
         {tab === "rules" && <Rules />}
         {tab === "setup" && <Setup />}
+        <HelperSetup setup={tab === "setup"} />
       </main>
       {s.askVpn && <OtherVpnSheet yes={() => data.answerVpn(true)} no={() => data.answerVpn(false)} />}
       {asking && (

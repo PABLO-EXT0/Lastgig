@@ -126,6 +126,9 @@ jobs:
           cargo build --release --locked -p lastgig-helper-linux --target x86_64-unknown-linux-musl --bin lastgig-helper
           npx tauri build --bundles appimage,deb --config src-tauri/tauri.helper-linux.conf.json
 
+      - name: Check that the AppImage carries the helper
+        run: bash .github/scripts/appimage-helper.sh
+
       - name: Check that the window opens
         run: xvfb-run -a bash .github/scripts/linux-smoke.sh
 

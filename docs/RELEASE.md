@@ -173,18 +173,24 @@ it, in any of these ways, lifts every pause.
 - **`.deb`:** installing the package installs the service for the user who ran
   `sudo apt install`, and only `/usr/bin/lastgig` may talk to it. Removing the
   package removes it. Without `sudo` or `pkexec`, it prints the command to run.
-- **AppImage:** download `lastgig-helper-<version>-linux-x86_64.tar.gz` from the
-  release, then:
+- **AppImage:** the helper is inside the app. On first start, and when an
+  update brings a different helper, Lastgig asks to install it, and the
+  system's password prompt (`pkexec`) does the rest. **Setup, Remove helper**
+  takes it away; do that before deleting the AppImage for good. If the desktop
+  has no password prompt running (a polkit agent), the app shows a command to
+  paste into a terminal. It needs systemd and Linux 5.12 or later. It is
+  installed with `--any-app`, so any program of yours may talk to it.
 
-  ```sh
-  sha256sum -c lastgig-helper-<version>-linux-x86_64.tar.gz.sha256
-  tar -xzf lastgig-helper-<version>-linux-x86_64.tar.gz
-  ./lastgig-helper-<version>/install.sh
-  ```
+  Root cannot read the AppImage, so the app hands the helper's bytes to root,
+  which keeps them in a folder only it can write, checks their SHA-256 and runs
+  that copy (`src-tauri/src/helper_setup/setup.sh`).
 
-  `uninstall.sh` in the same folder removes it. It needs systemd and Linux 5.12
-  or later. It installs with `--any-app`, so any program of yours may talk to it.
-  The AppImage's updates do not update the helper: run the newer `install.sh`.
+The `.deb` app offers the same button if its package could not set the helper
+up. On Windows the card offers to put back a service that has gone.
+
+The release also has `lastgig-helper-<version>-linux-x86_64.tar.gz`, with
+`install.sh` and `uninstall.sh`, for setting it up without the app. Nobody
+needs it for a normal install.
 
 A package built by hand (`npm run tauri build`) has no helper. The release adds
 it with `--config src-tauri/tauri.helper-linux.conf.json` or
