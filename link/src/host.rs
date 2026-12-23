@@ -8,6 +8,9 @@ use crate::wire::{self, Conn};
 use crate::{is_home_addr, Error, Identity, PairingCode, Peer, PublicKey, Snapshot};
 
 const MAX_PEERS: usize = 16;
+/// Time a connection has to prove who it is. A paired phone on the home network
+/// needs a fraction of it.
+pub const HANDSHAKE: Duration = Duration::from_secs(5);
 const MAX_NAME_CHARS: usize = 64;
 /// Most addresses a pairing code carries.
 pub(crate) const MAX_ADDRS: usize = 8;
@@ -93,6 +96,11 @@ impl Host {
         Ok(PairingCode::new(self.identity.public_key(), secret, addrs))
     }
 
+    /// Whether a pairing code is waiting to be used.
+    pub fn offering(&self) -> bool {
+        self.live_offer().is_ok()
+    }
+
     /// Withdraws the pairing code, for when the QR code is closed.
     pub fn cancel_pairing(&self) {
         self.state().offer = None;
@@ -100,7 +108,15 @@ impl Host {
 
     /// Serves one accepted connection, pairing or syncing as it asks. A source
     /// outside the home network is dropped before a byte is read.
-    pub fn handle(&self, stream: TcpStream, ours: &Snapshot) -> Result<Event, Error> {
+    ///
+    /// `ours` is called only for a paired phone that has proved it is one, so
+    /// nothing is read for a stranger. The connection gets [`HANDSHAKE`] to get
+    /// that far.
+    pub fn handle(
+        &self,
+        stream: TcpStream,
+        ours: impl FnOnce() -> Result<Snapshot, Error>,
+    ) -> Result<Event, Error> {
         let from = stream.peer_addr()?.ip();
         self.handle_from(stream, from, ours)
     }
@@ -109,12 +125,12 @@ impl Host {
         &self,
         stream: TcpStream,
         from: IpAddr,
-        ours: &Snapshot,
+        ours: impl FnOnce() -> Result<Snapshot, Error>,
     ) -> Result<Event, Error> {
         if !is_home_addr(from) {
             return Err(Error::NotHome);
         }
-        let mut conn = Conn::new(stream, wire::DEADLINE)?;
+        let mut conn = Conn::new(stream, HANDSHAKE)?;
         match conn.read_byte()? {
             wire::PAIR => self.pair(conn),
             wire::SYNC => self.sync(conn, ours),
@@ -165,7 +181,11 @@ impl Host {
         Ok(Event::Paired(peer))
     }
 
-    fn sync(&self, mut conn: Conn, ours: &Snapshot) -> Result<Event, Error> {
+    fn sync(
+        &self,
+        mut conn: Conn,
+        ours: impl FnOnce() -> Result<Snapshot, Error>,
+    ) -> Result<Event, Error> {
         let mut noise = wire::builder(wire::SYNC)?
             .local_private_key(self.identity.private_key())?
             .build_responder()?;
@@ -177,10 +197,12 @@ impl Host {
         let mut noise = noise.into_transport_mode()?;
         // The first message can be a replay of an old one; this cannot, so
         // nothing of ours is sent before it.
-        let theirs = Snapshot::decode(&conn.read_message(&mut noise)?)?;
+        let first = conn.read_message(&mut noise)?;
+        conn.allow(wire::DEADLINE);
+        let theirs = Snapshot::decode(&first)?;
         // It may have been unpaired while sending.
         self.find(&peer.key).ok_or(Error::UnknownPeer)?;
-        conn.write_message(&mut noise, &ours.encode()?)?;
+        conn.write_message(&mut noise, &ours()?.encode()?)?;
         Ok(Event::Synced { peer, theirs })
     }
 
@@ -215,7 +237,9 @@ mod tests {
         client.write_all(&[wire::SYNC]).unwrap();
         let (stream, _) = listener.accept().unwrap();
         let host = Host::new(Identity::generate().unwrap(), Vec::new());
-        let result = host.handle_from(stream, "8.8.8.8".parse().unwrap(), &Snapshot::default());
+        let result = host.handle_from(stream, "8.8.8.8".parse().unwrap(), || {
+            panic!("read for a stranger")
+        });
         assert!(matches!(result, Err(Error::NotHome)));
     }
 

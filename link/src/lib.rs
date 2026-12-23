@@ -27,7 +27,7 @@ mod snapshot;
 mod wire;
 
 pub use home::is_home_addr;
-pub use host::{Event, Host};
+pub use host::{Event, Host, HANDSHAKE};
 pub use identity::{Identity, Peer, PublicKey};
 pub use phone::{pair, sync, PairingCode, Pc};
 pub use snapshot::{Snapshot, Usage};

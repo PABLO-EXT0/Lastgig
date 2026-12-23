@@ -1,6 +1,7 @@
 import { useData } from "../data/context";
 import type { MeteredSystem } from "../data/types";
 import { Stepper, Switch } from "../ui/controls";
+import { BYPASS } from "./Apps";
 
 const SYSTEMS: [MeteredSystem, string, string, string][] = [
   ["linux", "This PC on Linux", "Set by the app", "Set it"],
@@ -43,7 +44,7 @@ export function Rules() {
         <section className="card">
           <h3>Save the last gigabytes</h3>
           <div className="line">
-            <p><b>Pause apps at {rules.autoAtGb} GB left</b><small>{s.link?.role === "phone" ? "Lastgig asks, and you tap once. The apps chosen below keep their internet" : "Only the apps below keep their internet"}</small></p>
+            <p><b>Pause apps at {rules.autoAtGb} GB left</b><small>{s.link?.role === "phone" ? "Lastgig asks, and you tap once. The apps chosen below keep their internet" : "Only the apps below, and what the system itself needs, keep their internet"}</small></p>
             <Switch on={rules.autoPause} label="Pause apps near the end" flip={() => data.setRules({ autoPause: !rules.autoPause })} />
           </div>
           <Stepper text={`${rules.autoAtGb} GB`} less={() => data.setRules({ autoAtGb: clamp(rules.autoAtGb - 1) })} more={() => data.setRules({ autoAtGb: clamp(rules.autoAtGb + 1) })} />
@@ -52,6 +53,7 @@ export function Rules() {
               <button key={a.id} className="chip" aria-pressed={rules.allowed.includes(a.id)} onClick={() => data.setRules({ allowed: toggle(rules.allowed, a.id) })}>{a.name}</button>
             ))}
           </div>
+          <p className="sub">{BYPASS}</p>
           {s.features.pausePhone && <div className="line">
             <p><b>Pause phone apps too</b><small>Uses Android’s one VPN slot, so another VPN can’t run at the same time</small></p>
             <Switch on={rules.pausePhone} label="Pause phone apps" flip={() => data.setRules({ pausePhone: !rules.pausePhone })} />

@@ -1,7 +1,7 @@
 //! The core, the link and what the screens are told, without any window code.
 
 use std::collections::BTreeMap;
-use std::net::{IpAddr, TcpStream};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -11,7 +11,8 @@ use lastgig_core::{
     Alert, AppDay, AppKey, AppTotal, Core, Date, DayUsage, Device, Home, Now, Overview,
     PauseReason, Plan, Rules,
 };
-use lastgig_link::{Event, Host, Identity, PairingCode, Pc, Snapshot, Usage};
+use lastgig_helper_proto::is_system;
+use lastgig_link::{Event, Host, Identity, PairingCode, Pc, PublicKey, Snapshot, Usage};
 use serde::{Deserialize, Serialize};
 
 use crate::check::{self, Check, Outcome};
@@ -26,6 +27,8 @@ const OTHER_FRESH_S: u64 = 10 * 60;
 /// Days of another device's totals that are accepted, back from today.
 const OLDEST_DAY: i64 = 62;
 const PAIRING_FOR: Duration = Duration::from_secs(120);
+/// Tried first, so the phone's stored address stays right after a restart.
+const PORT: u16 = 47615;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Role {
@@ -104,6 +107,8 @@ pub struct View {
     pub helper: Option<HelperState>,
     pub notices: Vec<Notice>,
     pub check: CheckView,
+    /// PC programs that are never paused, because the computer needs them.
+    pub essential: Vec<String>,
     /// This app's program file, for the helper's install command.
     pub app_path: Option<String>,
 }
@@ -130,6 +135,11 @@ pub struct Engine {
     /// The interface has said which time zone it is in.
     offset_known: AtomicBool,
     helper: Mutex<Option<HelperState>>,
+    /// PC: open only while a phone is paired or a code is shown.
+    listener: Mutex<Option<TcpListener>>,
+    /// Counts changes of who is paired. Whoever holds it can change that, or
+    /// store what the other device sent.
+    pairing: Mutex<u64>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -180,6 +190,8 @@ impl Engine {
             measured_until: AtomicU64::new(0),
             offset_known: AtomicBool::new(false),
             helper: Mutex::new(None),
+            listener: Mutex::new(None),
+            pairing: Mutex::new(0),
         })
     }
 
@@ -208,13 +220,21 @@ impl Engine {
     pub fn view(&self) -> Result<View, String> {
         let now = self.now();
         let secs = unix().as_secs();
-        let (overview, plan, rules) = {
+        let (mut overview, plan, rules) = {
             let core = lock(&self.core);
             let overview = core.overview(now).map_err(|e| e.to_string())?;
             (overview, core.plan(), core.rules().clone())
         };
         let notices = self.notices(&overview, &rules)?;
         let check = self.check_view()?;
+        // After the notices, which still tell of a big download by one.
+        let mut essential = Vec::new();
+        for a in &mut overview.apps {
+            if a.app.device == Device::Pc && is_system(&a.app.app_id) {
+                a.paused = None;
+                essential.push(a.app.app_id.clone());
+            }
+        }
         let saved = lock(&self.saved);
         let devices = match &self.host {
             Some(host) => host
@@ -252,6 +272,7 @@ impl Engine {
             helper: lock(&self.helper).clone(),
             notices,
             check,
+            essential,
             app_path: std::env::current_exe()
                 .ok()
                 .map(|p| p.to_string_lossy().into_owned()),
@@ -323,7 +344,7 @@ impl Engine {
         let paused = lock(&self.core).paused(now).map_err(|e| e.to_string())?;
         Ok(paused
             .into_iter()
-            .filter(|p| p.app.device == Device::Pc)
+            .filter(|p| p.app.device == Device::Pc && !is_system(&p.app.app_id))
             .map(|p| p.app.app_id)
             .collect())
     }
@@ -337,6 +358,9 @@ impl Engine {
 
     pub fn pause_app(&self, app_id: &str) -> Result<(), String> {
         self.pc_only()?;
+        if is_system(app_id) {
+            return Err("The computer needs this one, so it is never paused.".into());
+        }
         lock(&self.core)
             .pause(AppKey::pc(app_id))
             .map_err(|e| e.to_string())
@@ -537,6 +561,7 @@ impl Engine {
     }
 
     /// Stores what the paired device sent, a whole day replacing the earlier one.
+    /// Call it only through [`Engine::while_paired`].
     fn incoming(&self, theirs: &Snapshot) -> Result<(), String> {
         let today = self.now().date().days_since_epoch();
         let with_phone: BTreeMap<u32, u64> = theirs.with_phone.iter().copied().collect();
@@ -590,14 +615,74 @@ impl Engine {
         core.set_home(home).map_err(|e| e.to_string())
     }
 
-    pub fn port(&self) -> u16 {
-        lock(&self.saved).port
+    /// Runs `store` only if who is paired has not changed since `since`, and
+    /// keeps it from changing meanwhile. So a sync that was under way during
+    /// Remove or a new pairing leaves nothing behind.
+    fn while_paired(
+        &self,
+        since: u64,
+        store: impl FnOnce() -> Result<(), String>,
+    ) -> Result<bool, String> {
+        let now = lock(&self.pairing);
+        if *now != since {
+            return Ok(false);
+        }
+        store()?;
+        Ok(true)
     }
 
-    pub fn set_port(&self, port: u16) -> Result<(), String> {
-        let mut saved = lock(&self.saved);
-        saved.port = port;
-        storage::save(&self.dir, &saved)
+    /// The listener's port, opening it first if need be.
+    fn open_port(&self, listener: &mut Option<TcpListener>) -> Result<u16, String> {
+        if let Some(open) = listener {
+            return open
+                .local_addr()
+                .map(|a| a.port())
+                .map_err(|e| e.to_string());
+        }
+        let saved = match lock(&self.saved).port {
+            0 => PORT,
+            port => port,
+        };
+        let open = TcpListener::bind((Ipv4Addr::UNSPECIFIED, saved))
+            .or_else(|_| TcpListener::bind((Ipv4Addr::UNSPECIFIED, 0)))
+            .map_err(|e| e.to_string())?;
+        open.set_nonblocking(true).map_err(|e| e.to_string())?;
+        let port = open.local_addr().map_err(|e| e.to_string())?.port();
+        let mut state = lock(&self.saved);
+        state.port = port;
+        storage::save(&self.dir, &state)?;
+        *listener = Some(open);
+        Ok(port)
+    }
+
+    /// PC: a waiting connection. Also opens the listener when a phone is
+    /// paired, and closes it when none is and no code is shown.
+    pub fn accept(&self) -> Option<TcpStream> {
+        let host = self.host.as_ref()?;
+        let mut listener = lock(&self.listener);
+        if host.peers().is_empty() && !host.offering() {
+            *listener = None;
+            return None;
+        }
+        // A port that can't be had now is tried again next time.
+        self.open_port(&mut listener).ok()?;
+        listener.as_ref()?.accept().ok().map(|(stream, _)| stream)
+    }
+
+    #[cfg(test)]
+    pub fn listening(&self) -> bool {
+        lock(&self.listener).is_some()
+    }
+
+    #[cfg(test)]
+    pub fn pairing_count(&self) -> u64 {
+        *lock(&self.pairing)
+    }
+
+    #[cfg(test)]
+    pub fn peer_keys(&self) -> Vec<PublicKey> {
+        let peers = self.host.iter().flat_map(Host::peers);
+        peers.map(|p| p.key).collect()
     }
 
     fn host(&self) -> Result<&Host, String> {
@@ -606,43 +691,84 @@ impl Engine {
             .ok_or_else(|| "only the PC does this".into())
     }
 
-    /// PC: serves one connection from the home network.
-    pub fn serve(&self, stream: TcpStream) -> Result<(), String> {
+    /// PC: serves one connection from the home network. `proved` is called
+    /// once the other end has shown it is the paired phone.
+    pub fn serve(&self, stream: TcpStream, proved: impl FnOnce()) -> Result<(), String> {
         let host = self.host()?;
         let from = stream.peer_addr().map_err(|e| e.to_string())?.ip();
-        let ours = self.outgoing()?;
-        match host.handle(stream, &ours).map_err(|e| e.to_string())? {
-            Event::Paired(peer) => {
-                // One phone: the core holds one phone's days.
-                for old in host.peers() {
-                    if old.key != peer.key {
-                        host.forget(&old.key);
-                    }
-                }
-                let mut saved = lock(&self.saved);
-                saved.peers = host.peers();
-                saved.other_measured_until = 0;
-                saved.synced_at = 0;
-                storage::save(&self.dir, &saved)?;
-                drop(saved);
-                self.set_phone_addresses(vec![from])
-            }
-            Event::Synced { theirs, .. } => {
-                self.set_phone_addresses(vec![from])?;
-                self.incoming(&theirs)
+        let since = *lock(&self.pairing);
+        let ours = || {
+            proved();
+            self.outgoing()
+                .map_err(|e| lastgig_link::Error::Io(std::io::Error::other(e)))
+        };
+        match host.handle(stream, ours).map_err(|e| e.to_string())? {
+            Event::Paired(peer) => self.paired(peer.key, from),
+            Event::Synced { peer, theirs } => {
+                self.synced(since, peer.key, from, &theirs).map(|_| ())
             }
         }
     }
 
-    /// PC: makes the code the phone scans.
-    pub fn start_pairing(&self, addrs: Vec<std::net::SocketAddr>) -> Result<Pairing, String> {
+    fn paired(&self, key: PublicKey, from: IpAddr) -> Result<(), String> {
+        let host = self.host()?;
+        let mut pairing = lock(&self.pairing);
+        // Removed again before we got here.
+        if !host.peers().iter().any(|p| p.key == key) {
+            return Ok(());
+        }
+        *pairing += 1;
+        // One phone: the core holds one phone's days.
+        for old in host.peers() {
+            if old.key != key {
+                host.forget(&old.key);
+            }
+        }
+        let mut saved = lock(&self.saved);
+        saved.peers = host.peers();
+        saved.other_measured_until = 0;
+        saved.synced_at = 0;
+        storage::save(&self.dir, &saved)?;
+        drop(saved);
+        self.set_phone_addresses(vec![from])
+    }
+
+    /// Stores a sync from `key`, unless it was removed or someone paired since
+    /// `since`.
+    pub(crate) fn synced(
+        &self,
+        since: u64,
+        key: PublicKey,
+        from: IpAddr,
+        theirs: &Snapshot,
+    ) -> Result<bool, String> {
+        let host = self.host()?;
+        self.while_paired(since, || {
+            if !host.peers().iter().any(|p| p.key == key) {
+                return Ok(());
+            }
+            self.set_phone_addresses(vec![from])?;
+            self.incoming(theirs)
+        })
+    }
+
+    /// PC: makes the code the phone scans. `addrs` turns the port listened on
+    /// into where the phone can reach this computer.
+    pub fn start_pairing(
+        &self,
+        addrs: impl FnOnce(u16) -> Vec<SocketAddr>,
+    ) -> Result<Pairing, String> {
+        let host = self.host()?;
+        // Held until the code exists, so the listener is not closed as unused.
+        let mut listener = lock(&self.listener);
+        let addrs = addrs(self.open_port(&mut listener)?);
         if addrs.is_empty() {
             return Err("this computer is not on a home network".into());
         }
-        let code = self
-            .host()?
+        let code = host
             .offer_pairing(addrs, PAIRING_FOR)
             .map_err(|e| e.to_string())?;
+        drop(listener);
         let text = code.to_string();
         let qr_svg = qrcode::QrCode::new(&text)
             .map_err(|e| e.to_string())?
@@ -664,6 +790,8 @@ impl Engine {
 
     /// Unpairs: the phone on the PC, or the PC on the phone.
     pub fn remove_device(&self, key: &str) -> Result<(), String> {
+        let mut pairing = lock(&self.pairing);
+        *pairing += 1;
         let mut saved = lock(&self.saved);
         match &self.host {
             Some(host) => {
@@ -710,6 +838,8 @@ impl Engine {
         if !near.addrs.is_empty() {
             pc = near;
         }
+        let mut pairing = lock(&self.pairing);
+        *pairing += 1;
         let mut saved = lock(&self.saved);
         saved.pc = Some(pc);
         saved.other_measured_until = 0;
@@ -720,6 +850,7 @@ impl Engine {
     /// Phone: trades totals with the PC, if paired and on its network.
     /// Returns whether a sync happened.
     pub fn sync(&self, reachable: impl Fn(&Pc) -> Pc) -> Result<bool, String> {
+        let since = *lock(&self.pairing);
         let Some(pc) = lock(&self.saved).pc.clone() else {
             return Ok(false);
         };
@@ -729,11 +860,7 @@ impl Engine {
         }
         let ours = self.outgoing()?;
         let theirs = lastgig_link::sync(&self.identity, &near, &ours).map_err(|e| e.to_string())?;
-        // It may have been removed while waiting.
-        if lock(&self.saved).pc.as_ref().map(|p| p.key) != Some(pc.key) {
-            return Ok(false);
-        }
-        self.incoming(&theirs)?;
-        Ok(true)
+        // It may have been removed or paired anew while waiting.
+        self.while_paired(since, || self.incoming(&theirs))
     }
 }

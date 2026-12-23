@@ -7,6 +7,8 @@ import type { Room } from "./Home";
 const ROOMS: [Room, string][] = [["pc", "PC"], ["phone", "Phone"], ["other", "The rest"]];
 export const REST = "This is your provider’s number minus what the PC and phone counted. TVs, consoles, guests and other phones land here. No app on your PC or phone can see which one it was.";
 
+export const BYPASS = "A paused app can still reach programs on the same device, and the home network. A VPN or proxy app there can carry it online: pause that app too, or it bypasses the pause.";
+
 export function Apps({ wide, room, setRoom, pause }: { wide: boolean; room: Room; setRoom: (r: Room) => void; pause: (a: AppInfo) => void }) {
   const [s, data] = useData();
   const paint = wide ? door : (share: number, shut: boolean) => night(door(share, shut));
@@ -37,6 +39,7 @@ export function Apps({ wide, room, setRoom, pause }: { wide: boolean; room: Room
           {s.link && room !== s.link.role
             ? <p className="notice">Lastgig on the {room === "pc" ? "PC" : "phone"} pauses these, and shows which doors are shut.</p>
             : s.pauseNote && <p className="notice">{s.pauseNote}</p>}
+          {s.features.acts && <p className="notice">{BYPASS}</p>}
           {s.apps.some((a) => a.device === room && (a.paused || a.pending) && a.pausable !== false) && (
             <div className="row"><button className="btn quiet" onClick={() => data.resumeAll()}>Open all doors</button></div>
           )}

@@ -39,7 +39,7 @@ fn serve(
     let host = host.clone();
     let thread = thread::spawn(move || {
         (0..n)
-            .map(|_| host.handle(listener.accept().unwrap().0, &ours))
+            .map(|_| host.handle(listener.accept().unwrap().0, || Ok(ours.clone())))
             .collect()
     });
     (addr, thread)

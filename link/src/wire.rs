@@ -52,6 +52,11 @@ impl Conn {
         })
     }
 
+    /// Gives the rest of the connection `limit` from now.
+    pub(crate) fn allow(&mut self, limit: Duration) {
+        self.until = Instant::now() + limit;
+    }
+
     fn remaining(&self) -> io::Result<Duration> {
         self.until
             .checked_duration_since(Instant::now())

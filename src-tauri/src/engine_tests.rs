@@ -1,4 +1,4 @@
-use std::net::TcpListener;
+use std::net::{SocketAddr, TcpStream};
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -77,6 +77,22 @@ fn everything(pc: &Pc) -> Pc {
     pc.clone()
 }
 
+fn local(port: u16) -> Vec<SocketAddr> {
+    vec![SocketAddr::from(([127, 0, 0, 1], port))]
+}
+
+/// The next connection to the PC.
+fn next(pc: &Engine) -> TcpStream {
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(15);
+    loop {
+        if let Some(stream) = pc.accept() {
+            return stream;
+        }
+        assert!(std::time::Instant::now() < end, "nobody connected");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
 #[test]
 fn without_a_helper_nothing_is_measuring() {
     let dir = Folder::new("none");
@@ -135,14 +151,15 @@ fn pairing_syncing_and_removing() {
         }])
         .unwrap();
 
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let addr = listener.local_addr().unwrap();
-    let code = pc.start_pairing(vec![addr]).unwrap();
+    assert!(!pc.listening());
+    assert!(pc.accept().is_none());
+    assert!(!pc.listening());
+    let code = pc.start_pairing(local).unwrap();
+    assert!(pc.listening());
     assert!(code.qr_svg.contains("<svg"));
     let serve = |times: usize| {
         for _ in 0..times {
-            let (stream, _) = listener.accept().unwrap();
-            let _ = pc.serve(stream);
+            let _ = pc.serve(next(&pc), || {});
         }
     };
     std::thread::scope(|s| {
@@ -167,13 +184,61 @@ fn pairing_syncing_and_removing() {
     };
     assert!(!phone.sync(nowhere).unwrap());
 
+    // Paired: it keeps listening after the code is gone.
+    pc.cancel_pairing();
+    assert!(pc.accept().is_none());
+    assert!(pc.listening());
+
     pc.remove_device(&pc.view().unwrap().devices[0].key)
         .unwrap();
     assert!(pc.view().unwrap().devices.is_empty());
+    assert!(pc.accept().is_none());
+    assert!(!pc.listening());
+    assert!(phone.sync(everything).is_err());
+}
+
+#[test]
+fn a_sync_under_way_during_remove_or_pairing_leaves_nothing() {
+    let (pc_dir, phone_dir) = (Folder::new("race-pc"), Folder::new("race-phone"));
+    let pc = Engine::open(pc_dir.0.clone(), Role::Pc).unwrap();
+    let phone = Engine::open(phone_dir.0.clone(), Role::Phone).unwrap();
+    let pair = || {
+        let code = pc.start_pairing(local).unwrap();
+        std::thread::scope(|s| {
+            s.spawn(|| pc.serve(next(&pc), || {}));
+            phone.pair_with(&code.text, "My phone", everything).unwrap();
+        });
+    };
+    pair();
+    let theirs = phone.outgoing().unwrap();
+
+    // Remove lands between the exchange and the storing, on the PC.
+    let before = pc.pairing_count();
+    let key = pc.peer_keys()[0];
+    pc.remove_device(&pc.view().unwrap().devices[0].key)
+        .unwrap();
+    let from = "127.0.0.1".parse().unwrap();
+    assert!(!pc.synced(before, key, from, &theirs).unwrap());
+    assert_eq!(pc.view().unwrap().synced_at, 0);
+
+    // And the same phone pairing again is still a change.
+    pair();
+    assert!(!pc.synced(before, key, from, &theirs).unwrap());
+    assert_eq!(pc.view().unwrap().synced_at, 0);
+    assert!(pc.synced(pc.pairing_count(), key, from, &theirs).unwrap());
+
+    // On the phone, Remove while the PC is answering.
     std::thread::scope(|s| {
-        s.spawn(|| serve(1));
-        assert!(phone.sync(everything).is_err());
+        s.spawn(|| {
+            pc.serve(next(&pc), || {
+                phone
+                    .remove_device(&phone.view().unwrap().devices[0].key)
+                    .unwrap();
+            })
+        });
+        assert!(!phone.sync(everything).unwrap());
     });
+    assert_eq!(phone.view().unwrap().synced_at, 0);
 }
 
 #[test]
@@ -212,10 +277,7 @@ fn the_file_check_waits_for_the_phone_and_names_what_leaked() {
     let phone = Engine::open(phone_dir.0.clone(), Role::Phone).unwrap();
     assert!(phone.check_start().is_err());
 
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let code = pc
-        .start_pairing(vec![listener.local_addr().unwrap()])
-        .unwrap();
+    let code = pc.start_pairing(local).unwrap();
     let day = |files: u64, photos: u64| {
         let app = |id: &str, bytes| AppTotal {
             app_id: id.into(),
@@ -231,8 +293,7 @@ fn the_file_check_waits_for_the_phone_and_names_what_leaked() {
     std::thread::scope(|s| {
         s.spawn(|| {
             for _ in 0..3 {
-                let (stream, _) = listener.accept().unwrap();
-                let _ = pc.serve(stream);
+                let _ = pc.serve(next(&pc), || {});
             }
         });
         phone.pair_with(&code.text, "My phone", everything).unwrap();
@@ -262,4 +323,22 @@ fn the_file_check_waits_for_the_phone_and_names_what_leaked() {
     assert_eq!(result.leaks[0].app.app_id, "photos");
     phone.check_reset().unwrap();
     assert_eq!(phone.view().unwrap().check, CheckView::Idle);
+}
+
+#[test]
+fn system_programs_are_never_paused() {
+    let dir = Folder::new("system");
+    let pc = Engine::open(dir.0.clone(), Role::Pc).unwrap();
+    pc.set_offset(0);
+    let sshd = "/usr/sbin/sshd";
+    let mut source = Fake(vec![record(sshd, "8.8.8.8", 6 * GB)], Vec::new());
+    pc.measure(&mut source).unwrap();
+    assert!(pc.check_rules().unwrap());
+    pc.measure(&mut source).unwrap();
+    assert!(source.1.is_empty());
+    assert!(pc.pause_app(sshd).is_err());
+    let view = pc.view().unwrap();
+    assert_eq!(view.essential, [sshd]);
+    assert!(view.overview.apps[0].paused.is_none());
+    assert_eq!(view.notices.len(), 1);
 }

@@ -25,6 +25,7 @@ import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
 import com.lastgig.android.block.Blocker
 import com.lastgig.android.block.VpnBlocker
+import com.lastgig.android.block.isSystem
 import org.json.JSONArray
 import kotlin.concurrent.thread
 
@@ -137,7 +138,7 @@ class LastgigPlugin(private val activity: Activity) : Plugin(activity) {
             packages.queryIntentActivities(launcher, 0)
                 .map { it.activityInfo.applicationInfo }
                 .distinctBy { it.packageName }
-                .filter { it.packageName != activity.packageName }
+                .filter { it.packageName != activity.packageName && !isSystem(it.uid) }
                 .map { packages.getApplicationLabel(it).toString() to it }
                 .sortedBy { it.first.lowercase() }
                 .forEach { (label, app) ->

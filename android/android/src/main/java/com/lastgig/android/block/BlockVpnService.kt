@@ -10,12 +10,16 @@ import android.content.pm.ServiceInfo
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.os.Process
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 
 private const val RESUME_ALL = "com.lastgig.android.block.RESUME_ALL"
 private const val CHANNEL = "pause"
 private const val NOTICE = 1
+
+/** Whether the user id is one of Android's own, in any profile. */
+internal fun isSystem(uid: Int) = uid % 100_000 < Process.FIRST_APPLICATION_UID
 
 /**
  * Holds the VPN while apps are paused. It reads nothing and sends nothing: the
@@ -56,6 +60,8 @@ class BlockVpnService : VpnService() {
             for (app in apps) {
                 if (app == packageName) continue
                 try {
+                    // The system's own parts stay online whatever was asked.
+                    if (isSystem(packageManager.getApplicationInfo(app, 0).uid)) continue
                     builder.addAllowedApplication(app)
                     added.add(app)
                 } catch (e: PackageManager.NameNotFoundException) {
@@ -64,7 +70,7 @@ class BlockVpnService : VpnService() {
             }
             // With no app named, the VPN would take in every app on the phone.
             if (added.isEmpty()) {
-                VpnBlocker.failed("None of the chosen apps is installed")
+                VpnBlocker.failed("None of the chosen apps can be paused")
                 return
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) builder.setMetered(false)

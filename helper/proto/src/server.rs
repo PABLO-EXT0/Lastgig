@@ -9,8 +9,8 @@ use std::{
 };
 
 use crate::{
-    client::write_all, encode, Lines, Message, Record, Request, Status, MAX_PAUSED, MAX_REQUEST,
-    VERSION,
+    client::write_all, encode, is_system, Lines, Message, NotPaused, Record, Request, Status,
+    MAX_PAUSED, MAX_REQUEST, VERSION,
 };
 
 const MAX_CLIENTS: usize = 4;
@@ -37,6 +37,11 @@ pub trait Listener {
     /// A new connection from the one user and program allowed in, if any is
     /// waiting. Others are closed here and never returned.
     fn accept(&mut self) -> Option<Self::Conn>;
+    /// The app the pauses are for has been deleted, so there may be nothing
+    /// left that could lift them.
+    fn app_gone(&mut self) -> bool {
+        false
+    }
 }
 
 struct Peer<C> {
@@ -74,6 +79,9 @@ pub struct Server<L: Listener> {
     listener: L,
     peers: Vec<Peer<L::Conn>>,
     status_sent: Instant,
+    /// The list as the app sent it, including what is refused.
+    wanted: BTreeSet<String>,
+    app_gone: bool,
 }
 
 impl<L: Listener> Server<L> {
@@ -82,6 +90,8 @@ impl<L: Listener> Server<L> {
             listener,
             peers: Vec::new(),
             status_sent: Instant::now(),
+            wanted: BTreeSet::new(),
+            app_gone: false,
         }
     }
 
@@ -104,6 +114,8 @@ impl<L: Listener> Server<L> {
         }
 
         let mut changed = false;
+        let mut asked = false;
+        let wanted = &mut self.wanted;
         self.peers.retain_mut(|peer| {
             let Some(requests) = peer.receive() else {
                 return false;
@@ -112,11 +124,17 @@ impl<L: Listener> Server<L> {
                 if apps.len() > MAX_PAUSED {
                     return false;
                 }
-                backend.set_paused(apps.into_iter().collect());
-                changed = true;
+                *wanted = apps.into_iter().collect();
+                asked = true;
             }
             true
         });
+        let gone = self.listener.app_gone();
+        if asked || gone != self.app_gone {
+            self.app_gone = gone;
+            backend.set_paused(self.allowed());
+            changed = true;
+        }
         backend.maintain();
 
         let mut out = Vec::new();
@@ -126,12 +144,40 @@ impl<L: Listener> Server<L> {
             })?);
         }
         if changed || newcomers || self.status_sent.elapsed() >= STATUS_EVERY {
-            out.push(encode(&Message::Status(backend.status()))?);
+            out.push(encode(&Message::Status(self.status(backend)))?);
             self.status_sent = Instant::now();
         }
         self.peers
             .retain_mut(|peer| out.iter().all(|line| peer.send(line)));
         Ok(())
+    }
+
+    /// What may be paused of what was asked for.
+    fn allowed(&self) -> BTreeSet<String> {
+        if self.app_gone {
+            return BTreeSet::new();
+        }
+        let apps = self.wanted.iter();
+        apps.filter(|app| !is_system(app)).cloned().collect()
+    }
+
+    /// The backend's status, with what was held back from it and why.
+    fn status(&self, backend: &mut impl Backend) -> Status {
+        let mut status = backend.status();
+        for app in &self.wanted {
+            let reason = if is_system(app) {
+                "it is part of the system, and the whole computer needs it"
+            } else if self.app_gone {
+                "Lastgig\u{2019}s program file is gone, so every pause is lifted"
+            } else {
+                continue;
+            };
+            status.not_paused.push(NotPaused {
+                app_id: app.clone(),
+                reason: reason.into(),
+            });
+        }
+        status
     }
 }
 
@@ -139,7 +185,10 @@ impl<L: Listener> Server<L> {
 mod tests {
     use std::{
         io::Write,
-        sync::{Arc, Mutex},
+        sync::{
+            atomic::{AtomicBool, Ordering},
+            Arc, Mutex,
+        },
     };
 
     use super::*;
@@ -200,12 +249,15 @@ mod tests {
         }
     }
 
-    struct Waiting(Vec<End>);
+    struct Waiting(Vec<End>, Arc<AtomicBool>);
 
     impl Listener for Waiting {
         type Conn = End;
         fn accept(&mut self) -> Option<End> {
             self.0.pop()
+        }
+        fn app_gone(&mut self) -> bool {
+            self.1.load(Ordering::SeqCst)
         }
     }
 
@@ -239,7 +291,7 @@ mod tests {
     #[test]
     fn talks_to_a_client() {
         let (near, far) = pair();
-        let mut server = Server::new(Waiting(vec![far]));
+        let mut server = Server::new(Waiting(vec![far], Arc::default()));
         let mut client = Client::over(near);
         let record = Record {
             unix_ms: 1,
@@ -278,17 +330,63 @@ mod tests {
     }
 
     #[test]
+    fn a_deleted_app_lifts_every_pause() {
+        let (near, far) = pair();
+        let gone = Arc::new(AtomicBool::new(false));
+        let mut server = Server::new(Waiting(vec![far], gone.clone()));
+        let mut client = Client::over(near);
+        let mut backend = Fake::default();
+        client.set_paused(&["/bin/a".into()]).unwrap();
+        server.step(&mut backend).unwrap();
+        assert_eq!(backend.paused.len(), 1);
+        drain(&mut client);
+
+        gone.store(true, Ordering::SeqCst);
+        server.step(&mut backend).unwrap();
+        assert!(backend.paused.is_empty());
+        let events = drain(&mut client);
+        assert!(matches!(&events[..], [Event::Status(s)]
+            if s.paused.is_empty() && s.not_paused.len() == 1));
+        // Asking again changes nothing while it is gone.
+        client.set_paused(&["/bin/a".into()]).unwrap();
+        server.step(&mut backend).unwrap();
+        assert!(backend.paused.is_empty());
+
+        gone.store(false, Ordering::SeqCst);
+        server.step(&mut backend).unwrap();
+        assert_eq!(backend.paused.len(), 1);
+    }
+
+    #[test]
+    fn system_programs_are_never_paused() {
+        let (near, far) = pair();
+        let mut server = Server::new(Waiting(vec![far], Arc::default()));
+        let mut client = Client::over(near);
+        let mut backend = Fake::default();
+        client
+            .set_paused(&["/bin/a".into(), "/usr/sbin/sshd".into()])
+            .unwrap();
+        server.step(&mut backend).unwrap();
+        assert_eq!(backend.paused, BTreeSet::from(["/bin/a".into()]));
+        let events = drain(&mut client);
+        let Some(Event::Status(status)) = events.last() else {
+            panic!("no status");
+        };
+        assert_eq!(status.not_paused[0].app_id, "/usr/sbin/sshd");
+    }
+
+    #[test]
     fn drops_nonsense() {
         for bad in [&b"not json\n"[..], b"{\"type\":\"run\",\"apps\":[]}\n"] {
             let (mut near, far) = pair();
-            let mut server = Server::new(Waiting(vec![far]));
+            let mut server = Server::new(Waiting(vec![far], Arc::default()));
             near.write_all(bad).unwrap();
             let mut backend = Fake::default();
             server.step(&mut backend).unwrap();
             assert!(server.peers.is_empty());
         }
         let (mut near, far) = pair();
-        let mut server = Server::new(Waiting(vec![far]));
+        let mut server = Server::new(Waiting(vec![far], Arc::default()));
         near.write_all(&vec![b'a'; MAX_REQUEST + 100_000]).unwrap();
         server.step(&mut Fake::default()).unwrap();
         assert!(server.peers.is_empty());

@@ -68,6 +68,8 @@ struct PipeListener {
     permissions: Permissions,
     waiting: Option<Pipe>,
     app: Option<String>,
+    /// The app's file: the one installed for, else the last one let in.
+    watched: Option<String>,
 }
 
 impl PipeListener {
@@ -91,6 +93,7 @@ impl PipeListener {
             permissions: Permissions(descriptor),
             waiting: None,
             app: config.app.clone(),
+            watched: config.app.clone(),
         };
         // Fails if anything else already holds the name.
         listener.waiting = Some(listener.instance(FILE_FLAG_FIRST_PIPE_INSTANCE)?);
@@ -125,14 +128,18 @@ impl PipeListener {
         }
     }
 
-    fn allowed(&self, pipe: &Pipe) -> bool {
-        let Some(app) = &self.app else { return true };
+    fn allowed(&mut self, pipe: &Pipe) -> bool {
         let mut pid = 0;
         // SAFETY: a connected pipe handle.
-        if unsafe { GetNamedPipeClientProcessId(pipe.handle(), &mut pid) } == 0 {
-            return false;
+        let known = unsafe { GetNamedPipeClientProcessId(pipe.handle(), &mut pid) } != 0;
+        let path = known.then(|| sys::process_path(pid)).flatten();
+        match &self.app {
+            Some(app) => path.is_some_and(|path| same_path(&path, app)),
+            None => {
+                self.watched = path;
+                true
+            }
         }
-        sys::process_path(pid).is_some_and(|path| same_path(&path, app))
     }
 }
 
@@ -170,6 +177,13 @@ impl Listener for PipeListener {
         } else {
             None
         }
+    }
+
+    fn app_gone(&mut self) -> bool {
+        // Only a file that is certainly not there.
+        self.watched.as_deref().is_some_and(|path| {
+            std::fs::metadata(path).is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
+        })
     }
 }
 

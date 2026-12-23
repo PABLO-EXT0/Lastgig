@@ -126,3 +126,11 @@ test("the check never says it was the same file", () => {
   const late = toSnapshot(view({ check: { phase: "done", local_bytes: 4e9, leak_bytes: 0, leaks: [], complete: false } }), paired);
   expect(checkWords(late)[0]).toContain("aren’t all in");
 });
+
+test("a system program has no door to shut, and is not offered", () => {
+  const sshd = view();
+  sshd.overview.apps[0] = { ...sshd.overview.apps[0], app: { device: "pc", app_id: "/usr/sbin/sshd" } };
+  const s = toSnapshot({ ...sshd, essential: ["/usr/sbin/sshd"] }, link);
+  expect(s.apps.find((a) => a.id === "pc:/usr/sbin/sshd")).toMatchObject({ paused: false, pausable: false });
+  expect(s.choices?.some((c) => c.id === "pc:/usr/sbin/sshd")).toBe(false);
+});

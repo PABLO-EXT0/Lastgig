@@ -62,7 +62,7 @@ pub async fn phone_usage(app: App<'_>, days: Vec<PhoneDay>) -> Result<(), String
 #[tauri::command]
 pub async fn start_pairing(app: App<'_>) -> Result<Pairing, String> {
     let engine = app.inner().clone();
-    blocking(move || engine.start_pairing(net::own_addrs(engine.port()))).await
+    blocking(move || engine.start_pairing(net::own_addrs)).await
 }
 
 #[tauri::command]

@@ -15,10 +15,12 @@ mod line;
 #[cfg(target_os = "windows")]
 pub mod pipe;
 pub mod server;
+mod system;
 
 pub use client::{Client, Event};
 pub use home::home_ranges;
 pub use line::Lines;
+pub use system::is_system;
 
 pub const VERSION: u32 = 1;
 

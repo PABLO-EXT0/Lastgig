@@ -1,5 +1,6 @@
 //! Lastgig: the app window.
 
+mod accept;
 mod check;
 mod commands;
 mod engine;
@@ -9,54 +10,39 @@ mod net;
 mod source;
 mod storage;
 
-use std::net::{Ipv4Addr, TcpListener};
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
 use tauri::Manager;
 
+use accept::Connections;
 use engine::{Engine, Role};
 #[cfg(desktop)]
 use source::{Helper, PcSource};
 
-/// Tried first, so the phone's stored address stays right after a restart.
-const PORT: u16 = 47615;
-/// Connections served at once; more are dropped.
-const MAX_CONNECTIONS: usize = 4;
+/// How often the listener is looked at.
+const ACCEPT_EVERY: Duration = Duration::from_millis(100);
 
-/// Waits for the paired phone. The link drops anyone not on a home network
-/// before reading a byte.
-fn listen(engine: Arc<Engine>) -> Result<(), String> {
-    let saved = match engine.port() {
-        0 => PORT,
-        port => port,
-    };
-    let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, saved))
-        .or_else(|_| TcpListener::bind((Ipv4Addr::UNSPECIFIED, 0)))
-        .map_err(|e| e.to_string())?;
-    let port = listener.local_addr().map_err(|e| e.to_string())?.port();
-    engine.set_port(port)?;
+/// Waits for the paired phone, while there is one or a pairing code is shown.
+/// The link drops anyone not on a home network before reading a byte.
+fn listen(engine: Arc<Engine>) {
     std::thread::spawn(move || {
-        let running = Arc::new(AtomicUsize::new(0));
-        for stream in listener.incoming() {
-            let Ok(stream) = stream else {
-                std::thread::sleep(Duration::from_millis(200));
+        let connections = Connections::default();
+        loop {
+            let Some(stream) = engine.accept() else {
+                std::thread::sleep(ACCEPT_EVERY);
                 continue;
             };
-            if running.fetch_add(1, Ordering::SeqCst) >= MAX_CONNECTIONS {
-                running.fetch_sub(1, Ordering::SeqCst);
+            let Some(place) = connections.admit(&stream) else {
                 continue;
-            }
-            let (engine, running) = (engine.clone(), running.clone());
+            };
+            let engine = engine.clone();
             std::thread::spawn(move || {
                 // Refusals are normal here and carry nothing worth keeping.
-                let _ = engine.serve(stream);
-                running.fetch_sub(1, Ordering::SeqCst);
+                let _ = engine.serve(stream, || place.proved());
             });
         }
     });
-    Ok(())
 }
 
 #[cfg(desktop)]
@@ -101,10 +87,7 @@ pub fn run() {
             let engine = Arc::new(Engine::open(app.path().app_data_dir()?, role)?);
             app.manage(engine.clone());
             if role == Role::Pc {
-                // Without the listener there is no pairing; the rest still works.
-                if let Err(e) = listen(engine.clone()) {
-                    eprintln!("Lastgig cannot listen for the phone: {e}");
-                }
+                listen(engine.clone());
                 #[cfg(desktop)]
                 measure(
                     app.handle().clone(),

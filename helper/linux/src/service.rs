@@ -9,11 +9,14 @@
 
 use std::{
     collections::BTreeSet,
-    env, fs, io,
+    env,
+    ffi::OsStr,
+    fs, io,
     os::{
         fd::AsRawFd,
         linux::net::SocketAddrExt,
         unix::{
+            ffi::OsStrExt,
             fs::{chown, DirBuilderExt, MetadataExt},
             net::{SocketAddr, UnixDatagram, UnixListener, UnixStream},
         },
@@ -109,9 +112,33 @@ fn allowed(stream: &UnixStream, config: &Config) -> io::Result<bool> {
     }
 }
 
+/// The file to look for to know the app at `pid` is still installed. An
+/// AppImage runs from a mount that goes when it closes, so it is the image
+/// itself.
+fn app_file(pid: i32) -> Option<PathBuf> {
+    let exe = fs::read_link(format!("/proc/{pid}/exe")).ok()?;
+    if exe.to_string_lossy().contains("/.mount_") {
+        let environment = fs::read(format!("/proc/{pid}/environ")).ok()?;
+        return environment
+            .split(|&b| b == 0)
+            .find_map(|v| v.strip_prefix(b"APPIMAGE="))
+            .map(|path| PathBuf::from(OsStr::from_bytes(path)));
+    }
+    let exe = exe.to_str()?;
+    Some(exe.strip_suffix(" (deleted)").unwrap_or(exe).into())
+}
+
+/// Only a file that is certainly not there: one that can't be looked at is not
+/// taken for deleted.
+fn is_gone(path: &Path) -> bool {
+    fs::metadata(path).is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
+}
+
 struct Socket {
     listener: UnixListener,
     config: Config,
+    /// The app's file: the one installed for, else the last one let in.
+    watched: Option<PathBuf>,
 }
 
 impl Socket {
@@ -144,7 +171,12 @@ impl Socket {
         // need one more capability.
         chown(path, Some(config.uid), None)?;
         listener.set_nonblocking(true)?;
-        Ok(Self { listener, config })
+        let watched = config.app.clone();
+        Ok(Self {
+            listener,
+            config,
+            watched,
+        })
     }
 }
 
@@ -160,11 +192,18 @@ impl Listener for Socket {
             if allowed(&stream, &self.config).unwrap_or(false)
                 && stream.set_nonblocking(true).is_ok()
             {
+                if self.config.app.is_none() {
+                    self.watched = peer(&stream).ok().and_then(|(_, pid)| app_file(pid));
+                }
                 return Some(stream);
             }
             eprintln!("refused a connection");
         }
         None
+    }
+
+    fn app_gone(&mut self) -> bool {
+        self.watched.as_deref().is_some_and(is_gone)
     }
 }
 
@@ -354,6 +393,13 @@ mod tests {
             app: Some(fs::canonicalize("/bin/sh").unwrap()),
         };
         assert!(!allowed(&a, &other_app).unwrap_or(false));
+    }
+
+    #[test]
+    fn a_deleted_app_is_seen() {
+        let own = app_file(std::process::id() as i32).unwrap();
+        assert!(!is_gone(&own));
+        assert!(is_gone(Path::new("/nonexistent/lastgig")));
     }
 
     #[test]

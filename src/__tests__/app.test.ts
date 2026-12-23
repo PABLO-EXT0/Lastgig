@@ -67,3 +67,7 @@ test("the provider's number is used, and a bad one is refused", async () => {
   expect(data.snapshot().reading!.leftGb).toBe(40);
   expect((await data.setProviderLeft(190)).kind).toBe("devices-counted-more");
 });
+
+test("what pausing does not stop is said where it is done", () => {
+  for (const page of ["apps", "rules"] as const) expect(html("normal", page)).toContain("bypasses the pause");
+});

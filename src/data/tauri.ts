@@ -79,6 +79,8 @@ export interface View {
   helper?: Helper | null;
   notices?: { id: number; alert: Alert }[];
   check?: CoreCheck;
+  /** PC programs that are never paused. */
+  essential?: string[];
   app_path?: string | null;
 }
 
@@ -177,12 +179,14 @@ function toCheck(c: CoreCheck | undefined): FileCheck {
 
 const gbText = (bytes: number) => (bytes / GB).toFixed(1);
 
-function toNotice({ id, alert }: { id: number; alert: Alert }, helper: Helper | null | undefined): Notice {
+function toNotice({ id, alert }: { id: number; alert: Alert }, helper: Helper | null | undefined, essential: string[] = []): Notice {
   const ok = { label: "Got it", act: "dismiss" as const };
   if (alert.kind === "low_data")
     return { id: String(id), text: `${gbText(alert.left_bytes)} GB left. You asked to be told at ${gbText(alert.threshold_bytes)} GB.`, actions: [ok] };
   if (alert.kind === "daily_share")
     return { id: String(id), text: `Today has used ${gbText(alert.today_bytes)} GB, more than its share of ${gbText(alert.share_bytes)} GB.`, actions: [ok] };
+  if (essential.includes(alert.app.app_id))
+    return { id: String(id), text: `${alert.app_name} downloaded ${gbText(alert.bytes)} GB in an hour. It is part of the system, so it isn’t paused.`, actions: [ok] };
   const paused = helper?.paused.includes(alert.app.app_id);
   const failed = helper?.not_paused.find(([app]) => app === alert.app.app_id);
   const state = paused ? "so it is paused" : failed || !helper?.connected ? `but it could not be paused${failed ? ` (${failed[1]})` : ""}` : "and is being paused";
@@ -211,6 +215,7 @@ export function toSnapshot(v: View, link: PairedState, needsPermission = false, 
       const paused = phone.paused.includes(app_id);
       return { paused, pausable: paused || pausable.has(app_id) };
     }
+    if (v.essential?.includes(app_id)) return { paused: false, pausable: false, note: "Part of the system, so it stays online" };
     const paused = !!helper?.paused.includes(app_id);
     const info = { paused, pausable: isPath(app_id), pending: false, note: undefined as string | undefined };
     if (!a.paused) return info;
@@ -235,7 +240,8 @@ export function toSnapshot(v: View, link: PairedState, needsPermission = false, 
       // An old number is never shown as if it were live.
       if (current[device]) usage[info.id] = { monthGb: bytes / GB, rateMBs: device === "pc" && v.role === "pc" ? rate / 1e6 : null };
     };
-    if (device === v.role) choices.push(...own.map((a) => ({ id: appKey(a.app), name: a.name })));
+    const essential = device === "pc" ? v.essential ?? [] : [];
+    if (device === v.role) choices.push(...own.filter((a) => !essential.includes(a.app.app_id)).map((a) => ({ id: appKey(a.app), name: a.name })));
     for (const a of own) if (!grouped.has(a)) add({ id: appKey(a.app), name: a.name, device, ...door(a) }, a.bytes, a.bytes_per_sec);
     if (grouped.size)
       add({ id: `${device}:~small`, name: `${grouped.size} smaller apps`, device, paused: false, group: true },
@@ -263,7 +269,7 @@ export function toSnapshot(v: View, link: PairedState, needsPermission = false, 
     devices: v.role === "pc" ? { pc: ownState, phone: otherState } : { phone: ownState, pc: otherState },
     features: { acts: true, pausePhone: v.role === "phone", check: true, bigGuard: v.role === "pc", router: false, metered: false },
     check: toCheck(v.check),
-    notices: (v.notices ?? []).map((n) => toNotice(n, helper)),
+    notices: (v.notices ?? []).map((n) => toNotice(n, helper, v.essential)),
     helper: help,
     pauseNote: v.role === "pc" && !canPause
       ? (helper?.pause_error ? `Nothing can be paused on this PC: ${helper.pause_error}` : "Without the helper nothing is paused. Setup says how to get it running.")
