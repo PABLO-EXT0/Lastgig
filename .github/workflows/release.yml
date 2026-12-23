@@ -202,7 +202,7 @@ jobs:
       CHANNEL_TAG: lastgig-channel
     steps:
       # GitHub creates a missing environment with no protection, so check.
-      - name: Refuse to run without a required reviewer
+      - name: Refuse to run without a protected environment
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -215,6 +215,18 @@ jobs:
           }
           jq -e '.can_admins_bypass == false' "$RUNNER_TEMP/environment.json" > /dev/null || {
             echo "::error::Admins can bypass the 'release' environment. Turn that off (docs/RELEASE.md)."
+            exit 1
+          }
+          gh api "repos/${GITHUB_REPOSITORY}/environments/release/deployment-branch-policies" \
+            > "$RUNNER_TEMP/branches.json"
+          {
+            jq -e '.deployment_branch_policy
+                | .custom_branch_policies == true and .protected_branches == false' \
+              "$RUNNER_TEMP/environment.json" &&
+              jq -e '[.branch_policies[] | {name, type}] == [{name: "main", type: "branch"}]' \
+                "$RUNNER_TEMP/branches.json"
+          } > /dev/null || {
+            echo "::error::The 'release' environment must allow deployments from the main branch only (docs/RELEASE.md)."
             exit 1
           }
 

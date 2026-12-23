@@ -72,9 +72,18 @@ impl Conn {
         Ok(())
     }
 
-    pub(crate) fn write_all(&mut self, bytes: &[u8]) -> Result<(), Error> {
-        self.stream.set_write_timeout(Some(self.remaining()?))?;
-        self.stream.write_all(bytes)?;
+    /// Like `write_all` on the stream, but each partial write gets only the
+    /// time still left.
+    pub(crate) fn write_all(&mut self, mut bytes: &[u8]) -> Result<(), Error> {
+        while !bytes.is_empty() {
+            self.stream.set_write_timeout(Some(self.remaining()?))?;
+            match self.stream.write(bytes) {
+                Ok(0) => return Err(io::Error::from(io::ErrorKind::WriteZero).into()),
+                Ok(n) => bytes = &bytes[n..],
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                Err(e) => return Err(e.into()),
+            }
+        }
         Ok(())
     }
 
@@ -254,6 +263,23 @@ mod tests {
         frame[0] ^= 1;
         a.write_frame(&frame[..n]).unwrap();
         assert!(matches!(b.read_chunk(&mut tb), Err(Error::Noise(_))));
+    }
+
+    #[test]
+    fn a_slow_reader_cannot_stretch_the_deadline() {
+        let (a, mut b) = connected();
+        let mut a = Conn::new(a.stream, Duration::from_millis(300)).unwrap();
+        // Takes a little now and then, so every single write makes progress.
+        thread::spawn(move || {
+            let mut buf = vec![0; 1 << 18];
+            while matches!(b.stream.read(&mut buf), Ok(n) if n > 0) {
+                thread::sleep(Duration::from_millis(10));
+            }
+        });
+        let big = vec![0; 1 << 27];
+        let start = Instant::now();
+        while a.write_all(&big).is_ok() {}
+        assert!(start.elapsed() < Duration::from_secs(2));
     }
 
     #[test]

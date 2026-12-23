@@ -16,9 +16,10 @@ raise the number in `tauri.conf.json`.
 ## GitHub settings it relies on
 
 Environment `release`: required reviewer, admin bypass off, deployment branch
-`main` only. Leave "Prevent self-review" off if the person who starts the run is
-the only reviewer. The job refuses to run without a reviewer or with admin
-bypass on.
+`main` only (under "Selected branches and tags", one branch rule named `main`).
+Leave "Prevent self-review" off if the person who starts the run is the only
+reviewer. The job refuses to run without a reviewer, with admin bypass on, or
+with any other branch or tag allowed.
 
 The environment (not the repository) holds these secrets:
 `TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`,
@@ -29,6 +30,15 @@ The updater key must match `plugins.updater.pubkey` in
 `src-tauri/tauri.conf.json`; the release stops if it does not. Keep a copy of
 the key and the Android keystore somewhere safe: without them, installed copies
 cannot be updated.
+
+## What the approval does not cover
+
+The `release` environment protects the signing secrets. It does **not** protect
+the release assets: anyone, or any workflow, with write access to the repository
+can overwrite `latest.json` or other release files without approval. They cannot
+forge signatures without the signing key, but they can break the feed or point
+it at an older signed package. The app config sets `requireSignedVersion`, so an
+older package offered under a newer version number is rejected.
 
 ## If a release stops halfway
 

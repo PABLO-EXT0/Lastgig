@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::Error;
+use crate::{Error, MAX_MESSAGE};
 
 const MAX_ENTRIES: usize = 20_000;
 const MAX_APP_BYTES: usize = 256;
@@ -29,23 +29,70 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
+    /// The limits on a snapshot, checked in both directions. Whatever passes
+    /// fits in one message.
     pub(crate) fn encode(&self) -> Result<Vec<u8>, Error> {
-        self.check()?;
-        serde_json::to_vec(self).map_err(|_| Error::Malformed)
-    }
-
-    pub(crate) fn decode(bytes: &[u8]) -> Result<Self, Error> {
-        let snapshot: Self = serde_json::from_slice(bytes).map_err(|_| Error::Malformed)?;
-        snapshot.check()?;
-        Ok(snapshot)
-    }
-
-    fn check(&self) -> Result<(), Error> {
         if self.entries.len() > MAX_ENTRIES
             || self.entries.iter().any(|e| e.app.len() > MAX_APP_BYTES)
         {
             return Err(Error::TooBig);
         }
-        Ok(())
+        let bytes = serde_json::to_vec(self).map_err(|_| Error::Malformed)?;
+        // The entry limits alone allow more than this.
+        if bytes.len() > MAX_MESSAGE {
+            return Err(Error::TooBig);
+        }
+        Ok(bytes)
+    }
+
+    pub(crate) fn decode(bytes: &[u8]) -> Result<Self, Error> {
+        let snapshot: Self = serde_json::from_slice(bytes).map_err(|_| Error::Malformed)?;
+        snapshot.encode()?;
+        Ok(snapshot)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn snapshot(entries: usize, app: &str) -> Snapshot {
+        let entry = Usage {
+            day: u32::MAX,
+            app: app.into(),
+            home: u64::MAX,
+            internet: u64::MAX,
+        };
+        Snapshot {
+            measured_until: u64::MAX,
+            entries: vec![entry; entries],
+        }
+    }
+
+    #[test]
+    fn what_encodes_fits_in_a_message() {
+        // Control characters take six bytes each once encoded.
+        for app in ["a".repeat(MAX_APP_BYTES), "\u{1}".repeat(MAX_APP_BYTES)] {
+            let one = snapshot(1, &app).encode().unwrap().len();
+            let two = snapshot(2, &app).encode().unwrap().len();
+            let most = 1 + (MAX_MESSAGE - one) / (two - one);
+            assert!(most < MAX_ENTRIES);
+
+            let largest = snapshot(most, &app);
+            let bytes = largest.encode().unwrap();
+            assert!(bytes.len() <= MAX_MESSAGE);
+            assert_eq!(Snapshot::decode(&bytes).unwrap(), largest);
+
+            let over = snapshot(most + 1, &app);
+            assert!(matches!(over.encode(), Err(Error::TooBig)));
+        }
+    }
+
+    #[test]
+    fn entry_limits_hold() {
+        let long = snapshot(1, &"a".repeat(MAX_APP_BYTES + 1));
+        assert!(matches!(long.encode(), Err(Error::TooBig)));
+        let many = snapshot(MAX_ENTRIES + 1, "");
+        assert!(matches!(many.encode(), Err(Error::TooBig)));
     }
 }
