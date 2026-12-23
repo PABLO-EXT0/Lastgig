@@ -1909,6 +1909,7 @@ name = "lastgig"
 version = "0.1.0"
 dependencies = [
  "lastgig-core",
+ "serde_json",
  "tauri",
  "tauri-build",
  "tauri-plugin-lastgig-android",
