@@ -17,3 +17,7 @@ serde_json.workspace = true
 lastgig-core = { path = "../core" }
 tauri-plugin-lastgig-android = { path = "../android" }
 tauri = { version = "2", features = [] }
+
+# Phones have no in-app update yet, see docs/RELEASE.md.
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-updater = "2.14"

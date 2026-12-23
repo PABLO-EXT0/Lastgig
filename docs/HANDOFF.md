@@ -8,12 +8,14 @@
 - `src/`: interface, on labelled sample data.
 - `link/`: pairing and encrypted home-network sync.
 - `.github/workflows/release.yml`: signed release behind "Review deployments"
-  ([RELEASE.md](RELEASE.md)).
+  ([RELEASE.md](RELEASE.md)). The feed is the `feed` branch; its one-time
+  setup in RELEASE.md has to be done before the first release.
+- Setup has "Check for updates" on Linux and Windows.
 
 ## Not wired up
 - The interface does not read `core`, a helper or `link` yet.
 - Nothing pauses an app. The helpers only measure.
-- The app does not check for updates, and packages do not include the helper.
+- The phone does not update itself, and packages do not include the helper.
 
 ## Measuring results
 CI builds both tools and runs them on GitHub's machines. The run steps never fail

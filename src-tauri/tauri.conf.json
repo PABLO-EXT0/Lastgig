@@ -47,7 +47,7 @@
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDg1MzM0MzNCMjlBNUM3QzEKUldUQng2VXBPME16aFlQVlJySUdlZksvNXZQaTlNUW9HUzlkTHlsZGxIbHBXZFRidFVibmh3VE4K",
       "requireSignedVersion": true,
       "endpoints": [
-        "https://github.com/pablo-ext0/lastgig/releases/download/lastgig-channel/latest.json"
+        "https://raw.githubusercontent.com/PABLO-EXT0/Lastgig/refs/heads/feed/latest.json"
       ]
     }
   }

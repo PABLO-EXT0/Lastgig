@@ -8,44 +8,140 @@ tags never start it.
   deployments**. Nothing is signed or published until you approve it.
 
 Approving signs the packages, creates the release `lastgig-v<version>` and then
-writes `latest.json` to the `lastgig-channel` prerelease, which is the update
-feed. The first release takes the version in `src-tauri/tauri.conf.json`; later
-ones add one to the last patch number. To start a new minor or major version,
-raise the number in `tauri.conf.json`.
+commits `latest.json` to the `feed` branch, which is the update feed. The app
+reads
+`https://raw.githubusercontent.com/PABLO-EXT0/Lastgig/refs/heads/feed/latest.json`,
+which GitHub caches for about 5 minutes. The first release takes the version in
+`src-tauri/tauri.conf.json`; later ones add one to the last patch number. To
+start a new minor or major version, raise the number in `tauri.conf.json`.
 
 ## GitHub settings it relies on
 
-Environment `release`: required reviewer, admin bypass off, deployment branch
-`main` only (under "Selected branches and tags", one branch rule named `main`).
-Leave "Prevent self-review" off if the person who starts the run is the only
-reviewer. The job refuses to run without a reviewer, with admin bypass on, or
-with any other branch or tag allowed.
+### Environment `release`
 
-The environment (not the repository) holds these secrets:
+Required reviewer, admin bypass off, deployment branch `main` only (under
+"Selected branches and tags", one branch rule named `main`). Leave "Prevent
+self-review" off if the person who starts the run is the only reviewer.
+
+The environment (**never** the repository) holds these secrets:
 `TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`,
 `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`,
-`ANDROID_KEY_PASSWORD`.
+`ANDROID_KEY_PASSWORD`, `FEED_DEPLOY_KEY`.
 
 The updater key must match `plugins.updater.pubkey` in
 `src-tauri/tauri.conf.json`; the release stops if it does not. Keep a copy of
 the key and the Android keystore somewhere safe: without them, installed copies
 cannot be updated.
 
+### The `feed` branch, once
+
+Do this after the environment exists, and before the first release. Run it
+yourself in a bash terminal (on Windows, Git Bash) with `gh` signed in as the
+repository owner. Do the steps in this order.
+
+**1. Check that nobody has made the branch already.** This must print nothing:
+
+```sh
+git ls-remote https://github.com/PABLO-EXT0/Lastgig.git refs/heads/feed
+```
+
+If it prints a line, see what is on the branch, then delete it:
+`gh api -X DELETE repos/PABLO-EXT0/Lastgig/git/refs/heads/feed`.
+
+**2. Lock the branch.** Only a deploy key gets through:
+
+```sh
+gh api --method POST repos/PABLO-EXT0/Lastgig/rulesets --input - <<'JSON'
+{
+  "name": "update feed",
+  "target": "branch",
+  "enforcement": "active",
+  "bypass_actors": [{ "actor_type": "DeployKey", "actor_id": null, "bypass_mode": "always" }],
+  "conditions": { "ref_name": { "include": ["refs/heads/feed"], "exclude": [] } },
+  "rules": [
+    { "type": "creation" },
+    { "type": "update", "parameters": { "update_allows_fetch_and_merge": false } },
+    { "type": "deletion" },
+    { "type": "non_fast_forward" }
+  ]
+}
+JSON
+```
+
+On the web instead: **Settings, Rules, Rulesets, New ruleset, New branch
+ruleset**. Name it `update feed`, set **Enforcement status** to **Active**,
+under **Bypass list** choose **Add bypass, Deploy keys**, under **Target
+branches** choose **Add target, Include by pattern** and type `feed`, tick
+**Restrict creations**, **Restrict updates**, **Restrict deletions** and **Block
+force pushes**, then **Create**.
+
+**3. Make the key, hand it to GitHub, delete the files:**
+
+```sh
+cd "$(mktemp -d)"
+ssh-keygen -t ed25519 -N "" -C lastgig-feed -f feed_key
+gh repo deploy-key add feed_key.pub --repo PABLO-EXT0/Lastgig --title "update feed" --allow-write
+gh secret set FEED_DEPLOY_KEY --repo PABLO-EXT0/Lastgig --env release < feed_key
+rm feed_key feed_key.pub
+```
+
+On the web instead of the two `gh` lines: **Settings, Deploy keys, Add deploy
+key**, paste `feed_key.pub` and tick **Allow write access**; then **Settings,
+Environments, release, Environment secrets, Add environment secret**, name it
+`FEED_DEPLOY_KEY` and paste the whole of `feed_key`. Then run the `rm` line.
+
+**4. Check.** The first command lists `creation`, `update`, `deletion` and
+`non_fast_forward`. The second must show one key only, with `read-write`: the
+ruleset lets **every** write deploy key through, so never add another one.
+
+```sh
+gh api repos/PABLO-EXT0/Lastgig/rules/branches/feed --jq '.[].type'
+gh repo deploy-key list --repo PABLO-EXT0/Lastgig
+```
+
+The release job refuses to publish anything without the reviewer, with admin
+bypass on, with another branch or tag allowed, without `FEED_DEPLOY_KEY`, or
+without active creation, update and deletion rules on `feed`. It cannot see who
+is on the bypass list, which deploy keys exist, or whether a secret is also
+stored at repository level.
+
 ## What the approval does not cover
 
-The `release` environment protects the signing secrets. It does **not** protect
-the release assets: anyone, or any workflow, with write access to the repository
-can overwrite `latest.json` or other release files without approval. They cannot
-forge signatures without the signing key, but they can break the feed or point
-it at an older signed package. The app config sets `requireSignedVersion`, so an
-older package offered under a newer version number is rejected.
+**Repository admins.** An admin, or anything holding an admin's token (a `gh`
+login on the owner's computer, for one), can change the ruleset, add a deploy
+key or change the environment, and then change the feed without any review.
+
+**The releases page.** Anyone, or any workflow, with write access can replace or
+delete the files on a `lastgig-v<version>` release, or publish a release of
+their own, without approval. What that does depends on how the file is fetched:
+
+- **Check for updates on Linux (AppImage) and Windows:** the signature and
+  version come from the `feed` branch, not from the release. A swapped file
+  fails verification and is not installed; a deleted one fails to download.
+- **Android:** nothing in the app checks the feed yet, so nothing checks a
+  swapped APK. Android refuses to install it *over* Lastgig unless it is signed
+  with the same key and is not an older version. A first install accepts an APK
+  signed by anyone.
+- **Anything downloaded by hand** (every first install, and the `.deb`, which is
+  not in the feed and has no signature): nothing checks it for you.
+
+So the approval protects the update feed and the signing keys, not the
+downloads on the releases page.
 
 ## If a release stops halfway
 
 If `lastgig-v<version>` was created but the feed was not updated, start a new
 run. It takes the next number. Delete the unused release if you like.
 
+## Checking for updates
+
+- On Linux and Windows: **Setup, Check for updates**. It installs only after you
+  press **Install**, and only a newer version.
+- A `.deb` install is told to download the new package by hand.
+- Android has no in-app update. It needs its own path (download the APK, check
+  it against the feed, hand it to Android's installer), which is not designed
+  yet. The feed already carries its link, hash and signature.
+
 ## Not done yet
 
-- The app does not yet check for updates, and Android needs its own install step.
 - The packages do not include the helper.

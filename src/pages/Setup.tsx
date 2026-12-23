@@ -4,6 +4,7 @@ import { gb1 } from "../data/derive";
 import type { Device, DeviceState, Plan, ProviderResult } from "../data/types";
 import { PhoneTest } from "../phone-test";
 import { Stepper } from "../ui/controls";
+import { Updates } from "../ui/Updates";
 
 function resultWords(r: ProviderResult) {
   switch (r.kind) {
@@ -89,6 +90,7 @@ export function Setup() {
           </div>
         </section>
       </div>
+      <Updates />
       <PhoneTest />
     </div>
   );

@@ -2,7 +2,8 @@ name: Lastgig release
 
 # The firm rule: nothing reaches the update feed until a person approves
 # "Review deployments". Only the `release` job (environment `release`) sees the
-# signing secrets or may write to the repository. See docs/RELEASE.md.
+# signing secrets and the deploy key, the one thing that may write the `feed`
+# branch the app reads. See docs/RELEASE.md.
 
 on:
   workflow_dispatch:
@@ -192,19 +193,19 @@ jobs:
     # Waits here for the required reviewer, before any secret reaches the runner.
     environment: release
     concurrency:
-      group: lastgig-channel
+      group: lastgig-feed
       cancel-in-progress: false
     permissions:
       actions: read
       contents: write
     env:
       RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
-      CHANNEL_TAG: lastgig-channel
     steps:
       # GitHub creates a missing environment with no protection, so check.
-      - name: Refuse to run without a protected environment
+      - name: Refuse to run without a protected environment and feed branch
         env:
           GH_TOKEN: ${{ github.token }}
+          HAS_FEED_KEY: ${{ secrets.FEED_DEPLOY_KEY != '' }}
         run: |
           set -euo pipefail
           gh api "repos/${GITHUB_REPOSITORY}/environments/release" > "$RUNNER_TEMP/environment.json"
@@ -229,14 +230,24 @@ jobs:
             echo "::error::The 'release' environment must allow deployments from the main branch only (docs/RELEASE.md)."
             exit 1
           }
+          test "$HAS_FEED_KEY" = true || {
+            echo "::error::The 'release' environment has no FEED_DEPLOY_KEY secret (docs/RELEASE.md)."
+            exit 1
+          }
+          # Lists only the rules of rulesets that are being enforced.
+          gh api "repos/${GITHUB_REPOSITORY}/rules/branches/feed?per_page=100" > "$RUNNER_TEMP/rules.json"
+          jq -e '[.[].type] as $active
+              | ["creation", "update", "deletion"] | all(. as $rule | $active | index($rule))' \
+            "$RUNNER_TEMP/rules.json" > /dev/null || {
+            echo "::error::The 'feed' branch is not protected against creation, update and deletion (docs/RELEASE.md)."
+            exit 1
+          }
 
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
 
       - name: Refuse to replace the feed with the same or an older version
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           CURRENT=$(scripts/feed-version.sh)
@@ -246,13 +257,6 @@ jobs:
               echo "::error::The feed already serves $CURRENT. Start a new run."
               exit 1
             fi
-          fi
-          if gh release view "$CHANNEL_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            test "$(gh release view "$CHANNEL_TAG" --repo "$GITHUB_REPOSITORY" \
-              --json isDraft,isPrerelease --jq '.isPrerelease and (.isDraft | not)')" = true || {
-              echo "::error::$CHANNEL_TAG must be a published prerelease."
-              exit 1
-            }
           fi
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
@@ -289,7 +293,7 @@ jobs:
           find release-assets -type f ! -name release-notes.txt -exec cp {} final-release/ \;
           scripts/sign-release.sh final-release
 
-      - name: Publish the release, then the update feed
+      - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -309,25 +313,17 @@ jobs:
             --notes-file "$RUNNER_TEMP/notes.md" \
             --latest
 
-          if gh release view "$CHANNEL_TAG" --repo "$REPO" >/dev/null 2>&1; then
-            gh release upload "$CHANNEL_TAG" "$RUNNER_TEMP/latest.json" --repo "$REPO" --clobber
-          else
-            gh release create "$CHANNEL_TAG" "$RUNNER_TEMP/latest.json" \
-              --repo "$REPO" \
-              --target "$GITHUB_SHA" \
-              --title "Lastgig update channel" \
-              --notes "Updater metadata only. Download installers from a versioned Lastgig release." \
-              --prerelease --latest=false
-          fi
+      - name: Publish the update feed
+        env:
+          FEED_DEPLOY_KEY: ${{ secrets.FEED_DEPLOY_KEY }}
+        run: scripts/push-feed.sh "$RUNNER_TEMP/latest.json"
 
       - name: Check that the feed serves this release
         run: |
-          for _ in 1 2 3 4 5; do
-            if [ "$(scripts/feed-version.sh)" = "$RELEASE_VERSION" ]; then
-              echo "The feed serves $RELEASE_VERSION"
-              exit 0
-            fi
-            sleep 10
-          done
-          echo "The feed does not serve $RELEASE_VERSION" >&2
-          exit 1
+          set -euo pipefail
+          SERVED=$(scripts/feed-version.sh)
+          if [ "$SERVED" != "$RELEASE_VERSION" ]; then
+            echo "The feed branch has '$SERVED', not $RELEASE_VERSION" >&2
+            exit 1
+          fi
+          echo "The feed serves $RELEASE_VERSION (the app may see it about 5 minutes late)"
