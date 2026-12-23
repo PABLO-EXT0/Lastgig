@@ -9,8 +9,6 @@ const ANDROID = "plugin:lastgig-android|";
 const VIEW_MS = 2000;
 /** How often the phone reads Android's totals and syncs. */
 const PHONE_MS = 60_000;
-/** Apps under this this month share one row. */
-const SMALL_BYTES = 0.05 * GB;
 
 interface CoreRules {
   warn_at_bytes: number[];
@@ -232,20 +230,15 @@ export function toSnapshot(v: View, link: PairedState, needsPermission = false, 
   const usage: Record<string, Usage> = {};
   for (const device of ["pc", "phone"] as const) {
     const own = v.overview.apps.filter((a) => a.app.device === device);
-    // A shut door always has its own row.
-    const small = own.filter((a) => a.bytes < SMALL_BYTES && a.home_bytes < SMALL_BYTES && !door(a).paused && !door(a).pending);
-    const grouped = small.length > 1 ? new Set(small) : new Set<CoreApp>();
-    const add = (info: AppInfo, bytes: number, rate: number) => {
-      apps.push(info);
-      // An old number is never shown as if it were live.
-      if (current[device]) usage[info.id] = { monthGb: bytes / GB, rateMBs: device === "pc" && v.role === "pc" ? rate / 1e6 : null };
-    };
     const essential = device === "pc" ? v.essential ?? [] : [];
     if (device === v.role) choices.push(...own.filter((a) => !essential.includes(a.app.app_id)).map((a) => ({ id: appKey(a.app), name: a.name })));
-    for (const a of own) if (!grouped.has(a)) add({ id: appKey(a.app), name: a.name, device, ...door(a) }, a.bytes, a.bytes_per_sec);
-    if (grouped.size)
-      add({ id: `${device}:~small`, name: `${grouped.size} smaller apps`, device, paused: false, group: true },
-        small.reduce((sum, a) => sum + a.bytes, 0), small.reduce((sum, a) => sum + a.bytes_per_sec, 0));
+    // Every app gets its own door; the page decides how to fold away the small ones.
+    for (const a of own) {
+      const id = appKey(a.app);
+      apps.push({ id, name: a.name, device, ...door(a) });
+      // An old number is never shown as if it were live.
+      if (current[device]) usage[id] = { monthGb: a.bytes / GB, rateMBs: device === "pc" && v.role === "pc" ? a.bytes_per_sec / 1e6 : null };
+    }
   }
   // Paused on the phone with nothing counted yet: still needs a door to open.
   if (v.role === "phone")
@@ -390,7 +383,7 @@ export function createAppData(invoke: Invoke = tauriInvoke, scanCodes = scanner)
   function restToPause(s: Snapshot): string[] {
     if (view?.role !== "phone" || !s.rules.autoPause || !s.reading || s.reading.leftGb > s.rules.autoAtGb) return [];
     return s.apps
-      .filter((a) => a.device === "phone" && !a.group && a.pausable && !a.paused && !s.rules.allowed.includes(a.id))
+      .filter((a) => a.device === "phone" && a.pausable && !a.paused && !s.rules.allowed.includes(a.id))
       .map((a) => a.id.slice("phone:".length));
   }
 

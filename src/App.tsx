@@ -62,7 +62,7 @@ function Shell({ start }: { start: Tab }) {
       <Notices />
       <main className="view" data-page={tab}>
         {tab === "home" && <Home wide={wide} openRoom={(r) => { setRoom(r); setTab("apps"); }} />}
-        {tab === "apps" && <Apps wide={wide} room={room} setRoom={setRoom} pause={pause} />}
+        {tab === "apps" && <Apps room={room} setRoom={setRoom} pause={pause} />}
         {tab === "check" && <Check wide={wide} pause={pause} />}
         {tab === "rules" && <Rules />}
         {tab === "setup" && <Setup />}

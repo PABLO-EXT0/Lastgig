@@ -4,6 +4,14 @@ import type { AppInfo, Device, Snapshot } from "./types";
 export const DASH = "–";
 export const gb1 = (x: number | null | undefined) => (x == null ? DASH : x.toFixed(1));
 
+/** An app under this so far this month counts as small. */
+export const SMALL_GB = 0.05;
+/** One app's use: small amounts in MB, so they don't all read 0.0 GB. */
+export const sizeText = (gb: number | undefined) => {
+  if (gb === undefined || gb >= SMALL_GB) return `${gb1(gb)} GB`;
+  return gb > 0 && gb < 0.001 ? "under 1 MB" : `${Math.round(gb * 1000)} MB`;
+};
+
 export const rateText = (r: number) => (r >= 0.1 ? `${r.toFixed(1)} MB/s` : r > 0 ? `${Math.round(r * 1000)} KB/s` : "idle");
 
 export function deviceGb(s: Snapshot, device: Device | "other"): number | null {
@@ -33,9 +41,9 @@ export function meterWords(s: Snapshot): [head: string, detail: string] {
 
 export function appStatus(s: Snapshot, a: AppInfo): string {
   const u = s.reading?.apps[a.id];
-  if (!a.paused && u && u.rateMBs === null) return `${gb1(u.monthGb)} GB this month`;
+  if (!a.paused && u && u.rateMBs === null) return `${sizeText(u.monthGb)} this month`;
   const state = a.paused ? "door shut" : a.pending ? "door not shut yet" : u ? rateText(u.rateMBs ?? 0) : "no reading";
-  return `${gb1(u?.monthGb)} GB, ${state}`;
+  return `${sizeText(u?.monthGb)}, ${state}`;
 }
 
 export const pauseWords = (a: AppInfo) => (a.resumes ? "Paused, picks up where it stopped" : "No internet, home network still works");

@@ -10,8 +10,6 @@ export interface AppInfo {
   name: string;
   device: Device;
   paused: boolean;
-  /** A row standing for several small apps. It cannot be paused. */
-  group?: boolean;
   /** Its downloads pick up where they stopped after a pause. */
   resumes?: boolean;
   /** false: this device cannot pause it. */

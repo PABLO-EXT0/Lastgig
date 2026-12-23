@@ -22,15 +22,15 @@ const hills = (w: number, h: number) => `<circle cx="${w*.86}" cy="${h*.62}" r="
 const cable = (pts: Point[]) => `<polyline points="${pts.map((q) => q.join()).join(" ")}" fill="none" stroke="#1d2a33" stroke-width="3" stroke-linejoin="round" opacity=".8"/>`;
 const wallShell = (x: number, y: number, w: number, h: number, mid = 0, split = 0) => r(x-12,y-6,w+24,h+6,"#7a3b2c",3)+r(x,y,w,h,"url(#wm)")+(mid ? r(x,mid-7,w,14,"#7a3b2c")+r(x+split-6,y,12,h,"#7a3b2c") : "");
 
-/* The phone's drawings: the same house after dark. Desktop keeps the colours above. */
+/* The house is always drawn after dark: every drawing below goes through `night`. */
 const NIGHT: Record<string, string> = {
   "#17465c": "#081a25", "#c9786a": "#3b2a3a", "#ffb27d": "#70433a",
   "#ffe2a8": "#4a3a2a", "#fff3dc": "#2b2a2c",
   "#ffd9a0": "#8f7060", "#8d5a62": "#33252f", "#3f4a56": "#1b2832", "#1d2a33": "#071218",
-  "#7a3b2c": "#63342a", "#fff": "#a9b8be", "#b9c4c9": "#3d5661", "#e9edef": "#1f333d",
-  "#c99a5e": "#6d5537",
+  "#7a3b2c": "#63342a", "#fff": "#7c929b", "#b9c4c9": "#3d5661", "#e9edef": "#1f333d",
+  "#c99a5e": "#6d5537", "#c8d0d4": "#6f828b", "#e98b6a": "#8a4d42",
 };
-export const night = (svg: string) =>
+const night = (svg: string) =>
   svg
     // Cables are dark on the warm walls, so they have to turn light.
     .replaceAll('stroke="#1d2a33"', 'stroke="#90a8b2"')
@@ -94,7 +94,7 @@ export function homeLayout(o: { w: number; h: number; wide: boolean; meterTop: n
     +(pc ? oldWin(x+split*.16,y+(mid-y)*.34,k)+oldWin(L-70*k,mid+(bot-mid)*.32,k*.9) : "")+(pc ? g(L-50*k,mid-7,k*.84,bed) : g(L-30*k,mid-7,k*.62,bed))+g(bedx,mid-7,k,phone(o.phoneOn))
     +cable(pcPts)+cable(tvPts)+cable(toMeter)+g(L-(pc?0:8),bot,k*(pc?1:.86),laptop(o.pcOn))+g(R,bot,k*(pc?1:.86),tv)+(pc ? g(x+hw-32*k,bot,k,plant) : "")+g(rt[0],rt[1],k,router)
     +(pc ? r(wallx-9,rt[1]-20,24,24,"#22323c",4) : "");
-  return { svg, pc: pcPts, phone: phPts, tv: tvPts, toMeter, labels: { phone: [L, y+10], pc: [L, mid+15], other: [R, mid+15] } };
+  return { svg: night(svg), pc: pcPts, phone: phPts, tv: tvPts, toMeter, labels: { phone: [L, y+10], pc: [L, mid+15], other: [R, mid+15] } };
 }
 
 export function checkLayout(w: number, h: number, pc: boolean) {
@@ -104,11 +104,11 @@ export function checkLayout(w: number, h: number, pc: boolean) {
   const leak: Point[] = [[b+14,bot-124*k],[b+14,cy+16],[m[0]-(pc?56:32),cy+16]];
   const svg = defs+`<rect width="${w}" height="${h}" fill="url(#sky)"/>`+hills(w,h)+r(0,bot,w,24,"#1d2a33")+p(`M${x-28} ${y}L${x+hw/2} 16L${x+hw+28} ${y}z`,"#5b2230")+p(`M${x+hw/2} 16L${x+hw+28} ${y}H${x+hw/2}z`,"#431722")+wallShell(x,y,hw,Math.max(0,bot-y))+cable(local)+cable(leak)+g(a,bot,k,laptop(true))+g(b,bot,k,phone(true))
     +r(m[0]-6,y+100,12,Math.max(0,bot-y-98),"#22323c")+r(m[0]-(pc?66:38),y,pc?132:76,pc?124:112,"#b9c4c9",14)+r(m[0]-(pc?60:33),y+6,pc?120:66,pc?112:100,"#e9edef",10);
-  return { svg, local, leak, tags: { local: [(a+b)/2, y+46] as Point, leak: [m[0], y+(pc?28:26)] as Point } };
+  return { svg: night(svg), local, leak, tags: { local: [(a+b)/2, y+46] as Point, leak: [m[0], y+(pc?28:26)] as Point } };
 }
 
 /** A door, wider open the more the app has used. */
 export function door(share: number, shut: boolean) {
   const o = shut ? 0 : .14+.76*Math.sqrt(share), x0 = 62, w = 76, dx = w*(1-o*.72);
-  return r(-60,106,320,12,"#c99a5e")+(shut ? "" : p(`M${x0+dx} 106L${x0+w} 106L${x0+w+46*o} 118H${x0+dx-20*o}z`,"#ff9d7e"))+r(x0-7,8,w+14,98,"#7a3b2c",3)+r(x0,15,w,91,shut?"#5b2230":"#ffb27d")+(shut ? "" : p(`M${x0} 80q20-16 40-6t36-8v40H${x0}z`,"#c9786a"))+p(`M${x0} 15L${x0+dx} ${15+o*9}V${106+o*7}L${x0} 106z`, shut?"#9a8f7c":"#e23a26")+p(`M${x0+dx*.18} ${26+o*2}L${x0+dx*.8} ${26+o*7}V${56+o*4}L${x0+dx*.18} 56z`, shut?"#857b69":"#c42d1b")+`<circle cx="${x0+dx*.84}" cy="${66+o*4}" r="3.6" fill="#ffd9a0"/>`;
+  return night(r(-60,106,320,12,"#c99a5e")+(shut ? "" : p(`M${x0+dx} 106L${x0+w} 106L${x0+w+46*o} 118H${x0+dx-20*o}z`,"#ff9d7e"))+r(x0-7,8,w+14,98,"#7a3b2c",3)+r(x0,15,w,91,shut?"#5b2230":"#ffb27d")+(shut ? "" : p(`M${x0} 80q20-16 40-6t36-8v40H${x0}z`,"#c9786a"))+p(`M${x0} 15L${x0+dx} ${15+o*9}V${106+o*7}L${x0} 106z`, shut?"#9a8f7c":"#e23a26")+p(`M${x0+dx*.18} ${26+o*2}L${x0+dx*.8} ${26+o*7}V${56+o*4}L${x0+dx*.18} 56z`, shut?"#857b69":"#c42d1b")+`<circle cx="${x0+dx*.84}" cy="${66+o*4}" r="3.6" fill="#ffd9a0"/>`);
 }

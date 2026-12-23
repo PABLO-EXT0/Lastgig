@@ -49,7 +49,7 @@ export function Rules() {
           </div>
           <Stepper text={`${rules.autoAtGb} GB`} less={() => data.setRules({ autoAtGb: clamp(rules.autoAtGb - 1) })} more={() => data.setRules({ autoAtGb: clamp(rules.autoAtGb + 1) })} />
           <div className="chips">
-            {(s.choices ?? s.apps.filter((a) => !a.group)).map((a) => (
+            {(s.choices ?? s.apps).map((a) => (
               <button key={a.id} className="chip" aria-pressed={rules.allowed.includes(a.id)} onClick={() => data.setRules({ allowed: toggle(rules.allowed, a.id) })}>{a.name}</button>
             ))}
           </div>

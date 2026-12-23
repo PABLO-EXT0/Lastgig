@@ -2,7 +2,7 @@ import { useMemo, useRef } from "react";
 import { useData } from "../data/context";
 import { DASH, deviceGb, deviceRate, gb1, meterWords } from "../data/derive";
 import type { Device } from "../data/types";
-import { dots, HOME, homeLayout, NET, night, type Point } from "../house/art";
+import { dots, HOME, homeLayout, NET, type Point } from "../house/art";
 import { useFrame, useSize } from "../house/hooks";
 
 export type Room = Device | "other";
@@ -28,7 +28,7 @@ export function Home({ wide, openRoom }: { wide: boolean; openRoom: (room: Room)
 
   const meterTop = wide ? Math.max(96, h * 0.2) : 4;
   const lit = (d: Device) => {
-    const own = s.apps.filter((a) => a.device === d && !a.group);
+    const own = s.apps.filter((a) => a.device === d);
     return own.length === 0 || own.some((a) => !a.paused);
   };
   const pcOn = lit("pc");
@@ -78,7 +78,7 @@ export function Home({ wide, openRoom }: { wide: boolean; openRoom: (room: Room)
   return (
     <div className="hs" ref={host}>
       <svg aria-hidden="true">
-        <g dangerouslySetInnerHTML={{ __html: (wide ? layout?.svg : layout && night(layout.svg)) ?? "" }} />
+        <g dangerouslySetInnerHTML={{ __html: layout?.svg ?? "" }} />
         <g ref={moving} />
       </svg>
       <div className="meter" ref={meter} style={wide ? { left: w - 258, top: meterTop } : undefined}>

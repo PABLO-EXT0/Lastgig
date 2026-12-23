@@ -16,13 +16,16 @@ const ROWS: Row[] = [
   ["system", "System updates", "pc", 6.3, 0, 0, 0],
   ["cueform", "Cueform", "pc", 3.9, 0.03, 0.03, 0],
   ["discord", "Discord", "pc", 2.6, 0.02, 0.02, 0.02],
-  ["pcrest", "12 smaller apps", "pc", 2.6, 0, 0, 0, { group: true }],
+  ["spotify", "Spotify", "pc", 0.04, 0, 0, 0],
+  ["thunderbird", "Thunderbird", "pc", 0.012, 0, 0, 0],
+  ["curl", "curl", "pc", 0.002, 0, 0, 0],
   ["youtube", "YouTube", "phone", 14.2, 0.61, 0, 0],
   ["photos", "Google Photos", "phone", 11.9, 0, 3.1, 0],
   ["insta", "Instagram", "phone", 5.1, 0, 0, 0],
   ["play", "Play Store", "phone", 2.8, 0, 0, 0],
   ["whats", "WhatsApp", "phone", 1.6, 0.01, 0.01, 0.01],
-  ["phrest", "9 smaller apps", "phone", 1.1, 0, 0, 0, { group: true }],
+  ["maps", "Maps", "phone", 0.03, 0, 0, 0],
+  ["clock", "Clock", "phone", 0.001, 0, 0, 0],
 ];
 const OTHER_GB = 17.7;
 const LOCAL_GB = 41;
@@ -49,7 +52,7 @@ export function createSampleData({ scenario = "normal", checkEnds = "leak" }: Sa
     autoPause: true, autoAtGb: 10, allowed: ["chrome", "whats", "discord"], pausePhone: low,
   };
   let apps: AppInfo[] = ROWS.map(([id, name, device, , , , , extra]) => ({
-    id, name, device, ...extra, paused: low && !extra?.group && !rules.allowed.includes(id),
+    id, name, device, ...extra, paused: low && !rules.allowed.includes(id),
   }));
   const metered: Record<MeteredSystem, boolean> = { linux: true, windows: false, android: false };
   const devices: Record<Device, DeviceState> =
@@ -130,7 +133,7 @@ export function createSampleData({ scenario = "normal", checkEnds = "leak" }: Sa
     snapshot: () => current,
     setPaused(appId, paused) {
       if (!live) return;
-      apps = apps.map((a) => (a.id === appId && !a.group ? { ...a, paused } : a));
+      apps = apps.map((a) => (a.id === appId ? { ...a, paused } : a));
       changed();
     },
     setRules(change) {

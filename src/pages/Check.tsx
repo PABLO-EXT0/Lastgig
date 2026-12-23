@@ -2,7 +2,7 @@ import { useMemo, useRef } from "react";
 import { useData } from "../data/context";
 import { checkWords, DASH, gb1 } from "../data/derive";
 import type { AppInfo } from "../data/types";
-import { checkLayout, dots, HOME, NET, night } from "../house/art";
+import { checkLayout, dots, HOME, NET } from "../house/art";
 import { useFrame, useSize } from "../house/hooks";
 
 export function Check({ wide, pause }: { wide: boolean; pause: (a: AppInfo) => void }) {
@@ -35,7 +35,7 @@ export function Check({ wide, pause }: { wide: boolean; pause: (a: AppInfo) => v
     <div className="ck">
       <div className="art" ref={art}>
         <svg aria-hidden="true">
-          <g dangerouslySetInnerHTML={{ __html: (wide ? layout?.svg : layout && night(layout.svg)) ?? "" }} />
+          <g dangerouslySetInnerHTML={{ __html: layout?.svg ?? "" }} />
           <g ref={moving} />
         </svg>
         {layout && (
