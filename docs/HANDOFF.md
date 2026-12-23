@@ -1,4 +1,4 @@
-# Handoff, 2026-12-23 (work branch claude/project-thread-tkdmfs, not merged into main)
+# Handoff, 2026-12-23 (first release being prepared from main)
 
 ## In the code
 - `core/`: counting, plan, forecast and rules on SQLite.
@@ -9,12 +9,15 @@
 - `android/`: usage totals and pausing through the VPN slot.
 - `src/`, `src-tauri/`: the interface on real numbers, pause buttons, rules,
   warnings, the file check, pairing by QR code.
-- The deb and the Windows installer install and remove the helper; the AppImage
-  gets it as a separate download.
+- The deb and the Windows installer install and remove the helper. The AppImage
+  carries it and the app asks to install it on first start (pkexec).
+- Setup, Check for updates: Tauri's updater on Linux and Windows,
+  `src-tauri/src/app_update.rs` on Android.
+- The whole app is dark, and every app has its own pause button.
 - `.github/workflows/release.yml`: signed release behind "Review deployments"
-  ([RELEASE.md](RELEASE.md)). The feed is the `feed` branch; its one-time setup
-  in RELEASE.md has to be done before the first release. Nothing has been
-  released.
+  ([RELEASE.md](RELEASE.md)). The feed is the `feed` branch, created by the
+  first approved release. Nothing has been released. The release job stops if
+  the environment, deploy key secret or `feed` ruleset is not set up.
 
 ## Pausing: what holds and what doesn't
 - A paused app keeps the home network and this computer itself (loopback). A
@@ -29,6 +32,8 @@
 - Windows pausing and the installer have never run on a real PC (CI only).
 - Phone pausing has not been tried on a phone, nor has the phone usage test.
   CI does not run the Kotlin unit tests.
+- The in-app helper install has not run behind a real password prompt, and no
+  update has been installed from a real feed, on any system.
 - Measuring has only run on GitHub's machines: no real network card, VPN or
   antivirus. Traffic through a PC VPN is not tested for double counting.
 - Linux pausing has no test that pauses a real program and checks its traffic.
@@ -43,8 +48,8 @@
   photographs the QR code first can use it.
 
 ## Next
-1. PABLO runs the measuring tools, the helper and pausing on their own Linux PC,
-   Windows PC and phone.
-2. Fix what that shows, then merge and do the first release.
+1. PABLO approves "Review deployments" for the first release.
+2. PABLO installs it by hand once, then tries the measuring tools, the helper,
+   pausing and the next update on their own Linux PC, Windows PC and phone.
 
 Later, agreed as separate work: the server link, and a VPN app.
