@@ -75,6 +75,14 @@ fn check_plan(plan: Plan) -> Result<()> {
     Ok(())
 }
 
+/// What the provider said was left stays true when the plan's size is put right.
+fn change_plan(state: &mut State, plan: Plan) {
+    state.plan = Some(plan);
+    if let Some(entry) = &mut state.provider {
+        entry.used = plan.size_bytes.saturating_sub(entry.number.left_bytes);
+    }
+}
+
 struct Period {
     start: Date,
     end: Date,
@@ -99,7 +107,7 @@ impl Core {
             return Ok(());
         }
         self.write(|_, state| {
-            state.plan = Some(plan);
+            change_plan(state, plan);
             // Past the last choice seen, even if this device's clock is behind.
             state.plan_changed_ms = now_ms.max(state.plan_changed_ms.saturating_add(1));
             Ok(())
@@ -114,7 +122,7 @@ impl Core {
             return Ok(());
         }
         self.write(|_, state| {
-            state.plan = Some(plan);
+            change_plan(state, plan);
             state.plan_changed_ms = changed_ms;
             Ok(())
         })

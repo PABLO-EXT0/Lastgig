@@ -462,3 +462,21 @@ fn the_later_plan_wins() {
     );
     assert!(core.adopt_plan(plan(0), 9_000).is_err());
 }
+
+#[test]
+fn a_corrected_plan_keeps_what_the_provider_said() {
+    let now = noon(2027, 4, 10);
+    let mut core = core(1);
+    core.set_provider_left(now, 60 * GB).unwrap();
+    count(&mut core, now, 2);
+    core.set_plan(
+        Plan {
+            size_bytes: 150 * GB,
+            reset_day: 1,
+        },
+        2,
+    )
+    .unwrap();
+    let m = meter(&core, now);
+    assert_eq!((m.left_bytes, m.used_bytes), (58 * GB, 92 * GB));
+}

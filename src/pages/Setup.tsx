@@ -30,6 +30,11 @@ const STATE: Record<DeviceState, { text: string; action?: string }> = {
   "needs-permission": { text: "Needs permission", action: "Allow" },
 };
 const MAX_PLAN_GB = 100_000;
+/** "1,5" is one and a half, "1,000" is a thousand. */
+const parseGb = (text: string) => {
+  const t = text.trim();
+  return Number(/^[1-9]\d{0,2}(,\d{3})+$/.test(t) ? t.replace(/,/g, "") : t.replace(",", "."));
+};
 
 export function Setup() {
   const [s, data] = useData();
@@ -58,16 +63,16 @@ export function Setup() {
   };
   const saveSize = () => {
     if (size === null) return;
-    const gb = Number(size.trim().replace(",", "."));
+    const gb = parseGb(size);
     if (size.trim() === "") { setSize(null); setSizeError(""); }
     else if (gb >= 0.1 && gb <= MAX_PLAN_GB) setSizeGb(Math.round(gb * 1000) / 1000);
     else setSizeError("Type your plan size in GB, like 150.");
   };
   // One gigabyte more or less than what the field shows.
   const step = (by: number) => {
-    const typed = Number(sizeText.replace(",", "."));
+    const typed = parseGb(sizeText);
     const from = typed > 0 && typed <= MAX_PLAN_GB ? typed : plan?.sizeGb;
-    if (from !== undefined) setSizeGb(Math.min(MAX_PLAN_GB, Math.max(1, Math.round((from + by) * 1000) / 1000)));
+    if (from !== undefined) setSizeGb(Math.min(MAX_PLAN_GB, Math.max(Math.min(1, from), Math.round((from + by) * 1000) / 1000)));
   };
 
   return (
