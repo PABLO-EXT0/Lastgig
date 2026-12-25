@@ -1,20 +1,20 @@
 {
-  "version": "0.1.0",
-  "notes": "- Merge pull request #1 from PABLO-EXT0/claude/project-thread-tkdmfs (764c93a)\n- docs: bring the handoff up to date for the first release (4f1bbe5)\n- feat: update the phone app from Setup, checked against the signed feed (6b3d940)\n- feat: set up the helper from inside the app (e29fd3a)\n- fix: make the whole app dark and give every app its own pause button (5bd6510)\n- test: keep the fake helper's listener non-blocking on Windows (359a5b4)\n- ci: upload the Linux helper download, and say more when the helper test fails (f4b3093)\n- docs: bring the handoff up to date (39da558)\n- fix: lift pauses when the app is deleted, never pause system programs, and harden the link (bd73cb6)\n- fix: helper install instructions that match how it is packaged (30aea8b)",
-  "pub_date": "2026-12-23T21:47:21Z",
+  "version": "0.1.2",
+  "notes": "- Merge pull request #4 from PABLO-EXT0/claude/project-thread-uogptd (c533350)\n- fix: never call apps not paused until Underpass confirms it (5fd16bd)\n- Merge branch 'lg-linux' into claude/project-thread-uogptd (16ba3b5)\n- feat: pause through Underpass when it is connected (0.1.2) (a3f62cf)\n- fix: don't count traffic twice on Linux while Underpass is on (197afbd)\n- fix: scanning the pairing code no longer closes the phone app (0.1.1) (#3) (9f08dcd)\n- chore: license under GPL-3.0-only, write the README (#2) [skip ci] (d641382)\n- chore: license under GPL-3.0-only, write the README (5cc57de)\n- Merge pull request #1 from PABLO-EXT0/claude/project-thread-tkdmfs (764c93a)\n- docs: bring the handoff up to date for the first release (4f1bbe5)",
+  "pub_date": "2026-12-25T09:01:28Z",
   "platforms": {
     "linux-x86_64": {
-      "url": "https://github.com/PABLO-EXT0/Lastgig/releases/download/lastgig-v0.1.0/Lastgig_0.1.0_amd64.AppImage",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUQng2VXBPME16aFhlN2dHYzA3dFFxbzZ4ZTA3ZWV6elVsQjZuTU9aTkdxVTJvVEdhbXIwRHp3WnRzeXp4UHRHa0JxOTVjKzdNK3ErNlVVYVo0U29wWFhwZTM3d1Y3ZkE0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDYyNDM5CWZpbGU6TGFzdGdpZ18wLjEuMF9hbWQ2NC5BcHBJbWFnZQl2ZXJzaW9uOjAuMS4wCm13RkRGY3d2Q1pVOHdYQnB6VFFGSU9QbUhYaGg0R1hKM1NrSXVIY2dEUTVSQ0NGWGU4cnlYWTdYbjNiZ0RhSTJGMWJsOVpMS1VVRXdYMDhTRTJCaURBPT0K"
+      "url": "https://github.com/PABLO-EXT0/Lastgig/releases/download/lastgig-v0.1.2/Lastgig_0.1.2_amd64.AppImage",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUQng2VXBPME16aGVEUVYzOG1Hc1BOL3JFS0VDYUJKa3ZWSWVwWTE5amx0bFVyaFAycUk3MEVML2VhczNkdDU0RkdTa2VQcXh2YlJSRk9aTytrbkxhT1RRRzhjbUh2OWc4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTg5Mjg3CWZpbGU6TGFzdGdpZ18wLjEuMl9hbWQ2NC5BcHBJbWFnZQl2ZXJzaW9uOjAuMS4yClJWazFaSTN0VXUxbzl2R0ZlYlh5QThRZjh1N3QyMkZiUDkyMEhEdGUrbmpkZDZRb2FEZ3RWQ01uN1MvWWZ4THlrRGNFdDlmcFFyR1RwNUZhUzQwUEJnPT0K"
     },
     "windows-x86_64": {
-      "url": "https://github.com/PABLO-EXT0/Lastgig/releases/download/lastgig-v0.1.0/Lastgig_0.1.0_x64-setup.exe",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUQng2VXBPME16aFJBWjZCQUo1NTljbFgrMUFReTNTU1cyeXVMYmllUE82WDhLZ3hTSk5vaEtzd2E2T3krdFJ1LzIvVndBdklBZm9wL3VZeW5SWmJJWUEraTdKb0RucGdRPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDYyNDQwCWZpbGU6TGFzdGdpZ18wLjEuMF94NjQtc2V0dXAuZXhlCXZlcnNpb246MC4xLjAKSHhnbkx4QXJWcGZGeEozYTY4L1RySDQ5M0JkeXp2dXM4M0JmczZPVVZTTHBGejExM1FnZ0xNVEYwWHRVbmtQMSt0Q0NRenFIbkd5TG12ZS9nNUM4QUE9PQo="
+      "url": "https://github.com/PABLO-EXT0/Lastgig/releases/download/lastgig-v0.1.2/Lastgig_0.1.2_x64-setup.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUQng2VXBPME16aGFNT2tiaXhlc01LZDNYVGRnbE0xVXI3aDBLa0JJQ3FZVlBqV0xhTnljaHNjZGJUcHI0UXhnbmdKSXJ3NHNXUndSZkFrM0hQaXRLZUN0L2ZEcjVDRVE4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTg5Mjg4CWZpbGU6TGFzdGdpZ18wLjEuMl94NjQtc2V0dXAuZXhlCXZlcnNpb246MC4xLjIKK3lKYWpqN3oxQ2tCWmN2bURSTVlKYnhDelVIRUZuVWZEZlJqZmkrblNXVFd0S1luWEcrZVd3MHVlTG00dnlEZDZKaHVpenpKcllOSTJteDNzdkF4RGc9PQo="
     },
     "android-aarch64": {
-      "url": "https://github.com/PABLO-EXT0/Lastgig/releases/download/lastgig-v0.1.0/Lastgig-0.1.0-android-arm64.apk",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUQng2VXBPME16aGJOdHZNLzBHWFB5dHZ6SkxNZ3NycjE1ZkNuZnFzZkFqcXRNM3VjL1pSUmlmbW1yMzVQVmJBSUJJSmdkV3ZoYmtDSEFvVWJOOFlsVFExQXpGd3pnWncwPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDYyNDQwCWZpbGU6TGFzdGdpZy0wLjEuMC1hbmRyb2lkLWFybTY0LmFwawl2ZXJzaW9uOjAuMS4wCjc3eUFQVVVIUWpsdnZ4VStrTWRIWjdEVGVBdnoycTc4OG82TVpxSEg4K1dQZzlVMVViVUI5UGcxZzZ2OFRwT2swbHRra3BUaVI2ZzdGNWpYVDYyN0J3PT0K",
-      "sha256": "0af7788347b7022ef480d31899300086bc770bd3f70c8304bceb763a770246af"
+      "url": "https://github.com/PABLO-EXT0/Lastgig/releases/download/lastgig-v0.1.2/Lastgig-0.1.2-android-arm64.apk",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUQng2VXBPME16aGRNUkM0S2d1dGZENGpDeDV4Z1B4amhDUEJpMmttRzE3T2Q1eTJVTzNNL2NFMStUUlNiMEhEaVhIN0JWNHpiQ2RlTzZ6ZlJzUGloZWk5eGhhclhTdkF3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTg5Mjg4CWZpbGU6TGFzdGdpZy0wLjEuMi1hbmRyb2lkLWFybTY0LmFwawl2ZXJzaW9uOjAuMS4yCkQyZWJ1SzY4SkJuT0o2Q0hWZUhkZzZZQ3YxZmZGSkphdG9KT3h0ZjU2a25CRFpSdEsyTUtld1l3MHVUZFFFdmpDWlNKMnltWXdBenBvUnRMUThPVkFRPT0K",
+      "sha256": "3813f3ecef1f0d36f2782210257961e00746cff6cc53927f4a2be68a1c5510cb"
     }
   }
 }
