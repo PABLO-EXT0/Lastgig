@@ -385,3 +385,29 @@ fn saved_across_restarts() {
     drop(core);
     std::fs::remove_file(&path).unwrap();
 }
+
+#[test]
+fn the_vpn_helper_is_never_shut() {
+    let mut core = core(1);
+    let now = noon(2027, 3, 10);
+    let vpn = "/usr/local/lib/underpass/underpass-helper";
+    core.set_rules(Rules {
+        big_download: true,
+        big_download_bytes: GB,
+        auto_pause: true,
+        auto_pause_bytes: 200 * GB,
+        ..Rules::default()
+    })
+    .unwrap();
+    core.record(0, &[rec(now, vpn, INTERNET, 2 * GB)]).unwrap();
+    assert!(core
+        .check(now)
+        .unwrap()
+        .iter()
+        .all(|a| !matches!(a, Alert::BigDownload { .. })));
+    core.pause_all().unwrap();
+    assert!(core.pause(AppKey::pc(vpn)).is_err());
+    assert!(core.paused(now).unwrap().is_empty());
+    // Its bytes still count.
+    assert_eq!(meter(&core, now).used_bytes, 2 * GB);
+}

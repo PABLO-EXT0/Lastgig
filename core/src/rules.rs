@@ -8,6 +8,14 @@ use std::collections::{BTreeMap, BTreeSet};
 /// Live rates are averaged over this long.
 const RATE_MS: i64 = 5_000;
 
+/// The Underpass VPN's helper on Linux. It carries every other app's traffic, so
+/// shutting its door would cut off all of them.
+const CARRIER: &str = "/usr/local/lib/underpass/underpass-helper";
+
+fn carrier(app: &AppKey) -> bool {
+    app.device == Device::Pc && app.app_id == CARRIER
+}
+
 /// Everything saved besides the counts.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -311,6 +319,7 @@ impl Core {
         Ok(paused
             .into_iter()
             .filter(|(app, _)| app.device == Device::Pc || state.rules.phone_pausing)
+            .filter(|(app, _)| !carrier(app))
             .map(|(app, reason)| Paused { app, reason })
             .collect())
     }
@@ -319,6 +328,11 @@ impl Core {
     pub fn pause(&mut self, app: AppKey) -> Result<()> {
         if app.device == Device::Phone && !self.state.rules.phone_pausing {
             return Err(Error::Invalid("phone pausing is off"));
+        }
+        if carrier(&app) {
+            return Err(Error::Invalid(
+                "Underpass carries your other apps, so it can't be paused",
+            ));
         }
         self.write(|_, state| {
             state.let_through.remove(&app);
@@ -343,7 +357,7 @@ impl Core {
         self.write(|_, state| {
             for app in apps.into_keys() {
                 let can = app.device == Device::Pc || state.rules.phone_pausing;
-                if can && !state.rules.allowed.contains(&app) {
+                if can && !carrier(&app) && !state.rules.allowed.contains(&app) {
                     state.let_through.remove(&app);
                     state.manual.insert(app);
                 }
@@ -389,6 +403,7 @@ impl Core {
             .filter(|(app, bytes)| {
                 let rules = &self.state.rules;
                 rules.big_download
+                    && !carrier(app)
                     && *bytes >= rules.big_download_bytes
                     && !self.state.held.contains(app)
             })

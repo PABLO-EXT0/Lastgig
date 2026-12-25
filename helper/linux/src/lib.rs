@@ -21,6 +21,8 @@ mod pause;
 pub use pause::Pauser;
 #[cfg(target_os = "linux")]
 pub mod service;
+mod tunnel;
+pub use tunnel::{Tunnel, ENGINE};
 
 /// Bytes one app moved to or from one address since the previous record.
 ///
