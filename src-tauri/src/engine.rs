@@ -476,7 +476,10 @@ impl Engine {
     }
 
     pub fn set_plan(&self, plan: Plan) -> Result<(), String> {
-        lock(&self.core).set_plan(plan).map_err(|e| e.to_string())
+        let now_ms = self.now().unix_ms;
+        lock(&self.core)
+            .set_plan(plan, now_ms)
+            .map_err(|e| e.to_string())
     }
 
     pub fn set_rules(&self, rules: Rules) -> Result<(), String> {
@@ -537,6 +540,11 @@ impl Engine {
         let start = core.overview(now).map_err(|e| e.to_string())?.period_start;
         let mut snapshot = Snapshot {
             measured_until: self.measured_until.load(Ordering::Relaxed),
+            plan: core.plan().map(|p| lastgig_link::Plan {
+                size_bytes: p.size_bytes,
+                reset_day: p.reset_day,
+                changed_ms: core.plan_changed_ms(),
+            }),
             ..Snapshot::default()
         };
         for day in start.days_since_epoch()..=now.date().days_since_epoch() {
@@ -579,6 +587,16 @@ impl Engine {
         }
         let device = self.role.other();
         let mut core = lock(&self.core);
+        if let Some(p) = theirs.plan {
+            let plan = Plan {
+                size_bytes: p.size_bytes,
+                reset_day: p.reset_day,
+            };
+            // A plan that makes no sense must not stop the counts arriving.
+            if let Err(e) = core.adopt_plan(plan, p.changed_ms) {
+                eprintln!("Lastgig could not take the other device's plan: {e}");
+            }
+        }
         for (day, apps) in days {
             let date = i64::from(day);
             if date > today + 1 || date < today - OLDEST_DAY {

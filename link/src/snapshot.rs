@@ -20,6 +20,15 @@ pub struct Usage {
     pub internet: u64,
 }
 
+/// The plan as last chosen on the sending device. The later choice wins.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Plan {
+    pub size_bytes: u64,
+    pub reset_day: u8,
+    /// Unix milliseconds.
+    pub changed_ms: i64,
+}
+
 /// A device's own totals. Each one replaces the last from that device, so
 /// syncing twice never counts twice. Which device it is comes from the key
 /// that sent it, never from the contents.
@@ -33,6 +42,9 @@ pub struct Snapshot {
     /// which the phone takes off its own totals.
     #[serde(default)]
     pub with_phone: Vec<(u32, u64)>,
+    /// Missing from a device with no plan, or an older Lastgig.
+    #[serde(default)]
+    pub plan: Option<Plan>,
 }
 
 impl Snapshot {
@@ -79,6 +91,7 @@ mod tests {
             measured_until: u64::MAX,
             entries: vec![entry; entries],
             with_phone: Vec::new(),
+            plan: None,
         }
     }
 

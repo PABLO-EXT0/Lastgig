@@ -13,6 +13,7 @@ import android.os.IBinder
 import android.os.Looper
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
+import com.lastgig.android.R
 
 private const val RESUME_ALL = "com.lastgig.android.block.RESUME_ALL_UNDERPASS"
 private const val CHANNEL = "pause"
@@ -94,7 +95,7 @@ class UnderpassPauseService : Service() {
             this, 0, Intent(this, UnderpassPauseService::class.java).setAction(RESUME_ALL), flags,
         )
         val builder = NotificationCompat.Builder(this, CHANNEL)
-            .setSmallIcon(android.R.drawable.ic_media_pause)
+            .setSmallIcon(R.drawable.ic_stat_lastgig)
             .setContentTitle(
                 if (UnderpassBlocker.unconfirmed) "Can’t confirm the pause"
                 else if (count == 1) "1 app paused" else "$count apps paused",

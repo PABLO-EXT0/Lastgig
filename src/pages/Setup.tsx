@@ -29,13 +29,15 @@ const STATE: Record<DeviceState, { text: string; action?: string }> = {
   "not-paired": { text: "Not paired", action: "Pair" },
   "needs-permission": { text: "Needs permission", action: "Allow" },
 };
-const NEW_PLAN: Plan = { sizeGb: 200, resetDay: 1 };
+const MAX_PLAN_GB = 100_000;
 
 export function Setup() {
   const [s, data] = useData();
   const [typed, setTyped] = useState<string | null>(null);
   const [message, setMessage] = useState("");
   const [editing, setEditing] = useState(false);
+  const [size, setSize] = useState<string | null>(null);
+  const [sizeError, setSizeError] = useState("");
   const plan = s.plan;
   // Until the user types, the field follows the live number, and is empty without one.
   const value = typed ?? (s.reading ? gb1(s.reading.leftGb) : "");
@@ -45,8 +47,28 @@ export function Setup() {
     setMessage(resultWords(result));
     if (result.kind === "set" || result.kind === "saved" || result.kind === "devices-counted-more") setTyped(null);
   };
-  const change = (next: Partial<Plan>) => data.setPlan({ ...(plan ?? NEW_PLAN), ...next });
-  const current = plan ?? NEW_PLAN;
+  const change = (next: Partial<Plan>) => { if (plan) data.setPlan({ ...plan, ...next }); };
+  // Until a size is typed there is no plan, so the field starts empty rather
+  // than with a made-up size that would replace the other device's.
+  const sizeText = size ?? (plan ? String(plan.sizeGb) : "");
+  const setSizeGb = (sizeGb: number) => {
+    if (sizeGb !== plan?.sizeGb) data.setPlan({ resetDay: plan?.resetDay ?? 1, sizeGb });
+    setSize(null);
+    setSizeError("");
+  };
+  const saveSize = () => {
+    if (size === null) return;
+    const gb = Number(size.trim().replace(",", "."));
+    if (size.trim() === "") { setSize(null); setSizeError(""); }
+    else if (gb >= 0.1 && gb <= MAX_PLAN_GB) setSizeGb(Math.round(gb * 1000) / 1000);
+    else setSizeError("Type your plan size in GB, like 150.");
+  };
+  // One gigabyte more or less than what the field shows.
+  const step = (by: number) => {
+    const typed = Number(sizeText.replace(",", "."));
+    const from = typed > 0 && typed <= MAX_PLAN_GB ? typed : plan?.sizeGb;
+    if (from !== undefined) setSizeGb(Math.min(MAX_PLAN_GB, Math.max(1, Math.round((from + by) * 1000) / 1000)));
+  };
 
   return (
     <div className="page">
@@ -73,13 +95,26 @@ export function Setup() {
               <b>Plan</b>
               <small>{plan ? `${plan.sizeGb} GB, starts again on day ${plan.resetDay}${s.reading ? `, in ${s.reading.daysLeft} days` : ""}` : "Not set yet"}</small>
             </p>
-            <button className="btn quiet" onClick={() => { if (!plan) data.setPlan(NEW_PLAN); setEditing(!editing); }}>{editing ? "Done" : "Change"}</button>
+            <button className="btn quiet" onClick={() => { saveSize(); setEditing(!editing); }}>{editing ? "Done" : "Change"}</button>
           </div>
           {editing && (
-            <div className="row">
-              <Stepper text={`${current.sizeGb} GB`} lessLabel="Smaller plan" moreLabel="Bigger plan" less={() => change({ sizeGb: Math.max(20, current.sizeGb - 20) })} more={() => change({ sizeGb: current.sizeGb + 20 })} />
-              <Stepper text={`Day ${current.resetDay}`} lessLabel="Earlier reset day" moreLabel="Later reset day" less={() => change({ resetDay: current.resetDay > 1 ? current.resetDay - 1 : 31 })} more={() => change({ resetDay: current.resetDay < 31 ? current.resetDay + 1 : 1 })} />
-            </div>
+            <>
+              <form className="size" onSubmit={(e) => { e.preventDefault(); saveSize(); }}>
+                <span className="step">
+                  <button type="button" onClick={() => step(-1)} aria-label="Smaller plan">−</button>
+                  <input inputMode="decimal" enterKeyHint="done" value={sizeText} placeholder="150" onChange={(e) => setSize(e.target.value)} onBlur={saveSize} aria-label="Plan size in GB" />
+                  <button type="button" onClick={() => step(1)} aria-label="Bigger plan">+</button>
+                </span>
+                <span>GB</span>
+                <button className="btn">Save</button>
+              </form>
+              {sizeError && <p className="msg" role="alert">{sizeError}</p>}
+              {plan && (
+                <div className="row">
+                  <Stepper text={`Day ${plan.resetDay}`} lessLabel="Earlier reset day" moreLabel="Later reset day" less={() => change({ resetDay: plan.resetDay > 1 ? plan.resetDay - 1 : 31 })} more={() => change({ resetDay: plan.resetDay < 31 ? plan.resetDay + 1 : 1 })} />
+                </div>
+              )}
+            </>
           )}
         </section>
         <section className="card">

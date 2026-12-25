@@ -25,6 +25,7 @@ fn totals(app: &str, internet: u64) -> Snapshot {
             internet,
         }],
         with_phone: Vec::new(),
+        plan: None,
     }
 }
 

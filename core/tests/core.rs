@@ -30,10 +30,13 @@ fn rec(now: Now, app: &str, remote: &str, down: u64) -> Record {
 
 fn core(reset_day: u8) -> Core {
     let mut core = Core::open_in_memory().unwrap();
-    core.set_plan(Plan {
-        size_bytes: 200 * GB,
-        reset_day,
-    })
+    core.set_plan(
+        Plan {
+            size_bytes: 200 * GB,
+            reset_day,
+        },
+        1,
+    )
     .unwrap();
     core
 }
@@ -366,10 +369,13 @@ fn saved_across_restarts() {
     let now = noon(2027, 4, 10);
     {
         let mut core = Core::open(&path).unwrap();
-        core.set_plan(Plan {
-            size_bytes: 100 * GB,
-            reset_day: 5,
-        })
+        core.set_plan(
+            Plan {
+                size_bytes: 100 * GB,
+                reset_day: 5,
+            },
+            1,
+        )
         .unwrap();
         count(&mut core, now, 4);
         core.set_provider_left(now, 50 * GB).unwrap();
@@ -410,4 +416,49 @@ fn the_vpn_helper_is_never_shut() {
     assert!(core.paused(now).unwrap().is_empty());
     // Its bytes still count.
     assert_eq!(meter(&core, now).used_bytes, 2 * GB);
+}
+
+#[test]
+fn any_plan_size_moves_the_numbers() {
+    let now = noon(2027, 4, 10);
+    let mut core = core(1);
+    count(&mut core, now, 4);
+    core.set_plan(
+        Plan {
+            size_bytes: 150 * GB,
+            reset_day: 1,
+        },
+        2,
+    )
+    .unwrap();
+    let m = meter(&core, now);
+    assert_eq!((m.plan_bytes, m.left_bytes), (150 * GB, 146 * GB));
+}
+
+#[test]
+fn the_later_plan_wins() {
+    let plan = |gb| Plan {
+        size_bytes: gb * GB,
+        reset_day: 1,
+    };
+    let mut core = Core::open_in_memory().unwrap();
+    core.adopt_plan(plan(140), 0).unwrap();
+    assert_eq!(core.plan(), Some(plan(140)));
+
+    core.set_plan(plan(150), 1_000).unwrap();
+    core.adopt_plan(plan(200), 999).unwrap();
+    assert_eq!(core.plan(), Some(plan(150)));
+    // Saving the same plan again is not a new choice.
+    core.set_plan(plan(150), 5_000).unwrap();
+    assert_eq!(core.plan_changed_ms(), 1_000);
+
+    core.adopt_plan(plan(160), 2_000).unwrap();
+    assert_eq!(core.plan(), Some(plan(160)));
+    // A clock that runs behind must not lose to the choice it replaces.
+    core.set_plan(plan(155), 500).unwrap();
+    assert_eq!(
+        (core.plan(), core.plan_changed_ms()),
+        (Some(plan(155)), 2_001)
+    );
+    assert!(core.adopt_plan(plan(0), 9_000).is_err());
 }

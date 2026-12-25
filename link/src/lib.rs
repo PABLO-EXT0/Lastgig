@@ -30,7 +30,7 @@ pub use home::is_home_addr;
 pub use host::{Event, Host, HANDSHAKE};
 pub use identity::{Identity, Peer, PublicKey};
 pub use phone::{pair, sync, PairingCode, Pc};
-pub use snapshot::{Snapshot, Usage};
+pub use snapshot::{Plan, Snapshot, Usage};
 pub use wire::MAX_MESSAGE;
 
 /// Why a pairing or sync did not happen.
