@@ -13,6 +13,7 @@ import android.os.ParcelFileDescriptor
 import android.os.Process
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
+import com.lastgig.android.R
 
 private const val RESUME_ALL = "com.lastgig.android.block.RESUME_ALL"
 private const val CHANNEL = "pause"
@@ -140,7 +141,7 @@ class BlockVpnService : VpnService() {
             this, 0, Intent(this, BlockVpnService::class.java).setAction(RESUME_ALL), flags,
         )
         val builder = NotificationCompat.Builder(this, CHANNEL)
-            .setSmallIcon(android.R.drawable.ic_media_pause)
+            .setSmallIcon(R.drawable.ic_stat_lastgig)
             .setContentTitle(if (count == 1) "1 app paused" else "$count apps paused")
             .setContentText("Lastgig is using the VPN slot to cut their internet.")
             .setOngoing(true)

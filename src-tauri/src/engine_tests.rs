@@ -130,6 +130,13 @@ fn pairing_syncing_and_removing() {
     };
     pc.set_plan(plan).unwrap();
     phone.set_plan(plan).unwrap();
+    // Chosen later, on the computer only.
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    let plan = Plan {
+        size_bytes: 150 * GB,
+        ..plan
+    };
+    pc.set_plan(plan).unwrap();
     pc.measure(&mut Once(vec![Record {
         unix_ms: now_ms(),
         app_id: "/usr/bin/steam".into(),
@@ -176,6 +183,8 @@ fn pairing_syncing_and_removing() {
     assert_eq!(seen.overview.pc_bytes, 3 * GB);
     assert_eq!(seen.overview.meter.unwrap().used_bytes, 5 * GB);
     assert!(seen.other_current);
+    assert_eq!(seen.plan, Some(plan));
+    assert_eq!(pc.view().unwrap().plan, Some(plan));
 
     // Another network: nothing is dialled.
     let nowhere = |pc: &Pc| Pc {

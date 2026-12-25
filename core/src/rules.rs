@@ -21,6 +21,9 @@ fn carrier(app: &AppKey) -> bool {
 #[serde(default)]
 pub(crate) struct State {
     plan: Option<Plan>,
+    /// When the plan was last chosen, on this device or the paired one, in
+    /// Unix milliseconds. The later choice wins. 0 for a plan from before this.
+    plan_changed_ms: i64,
     rules: Rules,
     pub home: Home,
     provider: Option<Entry>,
@@ -63,6 +66,23 @@ impl State {
     }
 }
 
+fn check_plan(plan: Plan) -> Result<()> {
+    if plan.size_bytes == 0 || !(1..=31).contains(&plan.reset_day) {
+        return Err(Error::Invalid(
+            "a plan needs a size and a reset day from 1 to 31",
+        ));
+    }
+    Ok(())
+}
+
+/// What the provider said was left stays true when the plan's size is put right.
+fn change_plan(state: &mut State, plan: Plan) {
+    state.plan = Some(plan);
+    if let Some(entry) = &mut state.provider {
+        entry.used = plan.size_bytes.saturating_sub(entry.number.left_bytes);
+    }
+}
+
 struct Period {
     start: Date,
     end: Date,
@@ -75,14 +95,35 @@ impl Core {
         self.state.plan
     }
 
-    pub fn set_plan(&mut self, plan: Plan) -> Result<()> {
-        if plan.size_bytes == 0 || !(1..=31).contains(&plan.reset_day) {
-            return Err(Error::Invalid(
-                "a plan needs a size and a reset day from 1 to 31",
-            ));
+    /// When the plan was last chosen, to send to the paired device.
+    pub fn plan_changed_ms(&self) -> i64 {
+        self.state.plan_changed_ms
+    }
+
+    /// The person chose this plan here.
+    pub fn set_plan(&mut self, plan: Plan, now_ms: i64) -> Result<()> {
+        check_plan(plan)?;
+        if self.state.plan == Some(plan) {
+            return Ok(());
         }
         self.write(|_, state| {
-            state.plan = Some(plan);
+            change_plan(state, plan);
+            // Past the last choice seen, even if this device's clock is behind.
+            state.plan_changed_ms = now_ms.max(state.plan_changed_ms.saturating_add(1));
+            Ok(())
+        })
+    }
+
+    /// The paired device's plan. Taken if it was chosen later than this one's,
+    /// or if there is none here.
+    pub fn adopt_plan(&mut self, plan: Plan, changed_ms: i64) -> Result<()> {
+        check_plan(plan)?;
+        if self.state.plan.is_some() && changed_ms <= self.state.plan_changed_ms {
+            return Ok(());
+        }
+        self.write(|_, state| {
+            change_plan(state, plan);
+            state.plan_changed_ms = changed_ms;
             Ok(())
         })
     }

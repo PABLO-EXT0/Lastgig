@@ -71,6 +71,8 @@ nav button[aria-current=page] { color: var(--red); background: #ff7d681f; }
 .fix .btn { font: 600 16px var(--f); }
 .msg { font-weight: 600; }
 .row { display: flex; gap: 10px; flex-wrap: wrap; }
+.size { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+.size input { width: 76px; height: 44px; border: 2px solid; border-radius: 12px; background: transparent; text-align: center; font: inherit; font-size: 20px; }
 .filter { display: flex; gap: 8px; flex-wrap: wrap; }
 .filter button { border: 0; background: none; min-height: 44px; padding: 0 14px; border-radius: var(--br); box-shadow: inset 0 0 0 1.5px currentColor; }
 .filter button[aria-pressed=true] { background: var(--b); color: var(--bi); box-shadow: none; }
