@@ -47,6 +47,14 @@
 - A newly paired phone shown on the PC should be checked by name: whoever
   photographs the QR code first can use it.
 
+## 0.1.1: Scan code on the phone
+- 0.1.0 closed on "Scan the code on the PC": R8 removed the constructors ML Kit
+  builds by reflection. `android/android/consumer-rules.pro` keeps them and the
+  release run checks the APK (`scripts/check-apk.sh`).
+- The camera picture was also hidden behind the page's background.
+- Both were checked in a release build on an emulator. Reading a real code with
+  a real camera, and pairing after it, have not been tried.
+
 ## Next
 1. PABLO approves "Review deployments" for the first release.
 2. PABLO installs it by hand once, then tries the measuring tools, the helper,

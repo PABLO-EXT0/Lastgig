@@ -190,6 +190,8 @@ jobs:
           npx tauri android build --apk --target aarch64
           APK=$(find src-tauri/gen/android/app/build/outputs/apk -type f -name '*-release*.apk' | head -n 1)
           test -n "$APK" || { echo "Missing built release APK" >&2; exit 1; }
+          # Only a release build is minified, so look at this one before it ships.
+          scripts/check-apk.sh "$APK"
           mkdir dist-artifacts
           cp "$APK" "dist-artifacts/Lastgig-${RELEASE_VERSION}-android-arm64.apk"
 

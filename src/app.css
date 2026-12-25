@@ -160,7 +160,7 @@ dialog.sheet::backdrop { background: #000b; }
 .code { width: 100%; font: 13px/1.4 ui-monospace, monospace; background: transparent; border: 1.5px solid; border-radius: 12px; padding: 10px; resize: none; overflow-wrap: anywhere; }
 .line p { overflow-wrap: anywhere; }
 /* The camera shows behind the page while a code is being scanned. */
-body.scanning { background: transparent; }
+html:has(body.scanning), body.scanning { background: transparent; }
 body.scanning .app { visibility: hidden; }
 .scanner { position: fixed; inset: auto 16px 32px; display: grid; gap: 10px; text-align: center; color: #fff; font: 600 16px var(--f); text-shadow: 0 0 6px #000; }
 

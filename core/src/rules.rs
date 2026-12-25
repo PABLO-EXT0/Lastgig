@@ -167,7 +167,7 @@ impl Core {
         let days_left = p.end.since(p.today).max(1) as u64;
         let elapsed = (p.today.since(p.start) + 1).max(1) as u64;
         let length = p.end.since(p.start).max(1) as u64;
-        let lasts_days = (used > 0).then(|| left as f64 / (used as f64 / elapsed as f64));
+        let lasts_days = (used > 0).then_some(left as f64 / (used as f64 / elapsed as f64));
         let short_by_days =
             lasts_days.map_or(0, |l| (days_left as f64 - l).round().max(0.0) as u32);
         Some(Meter {
