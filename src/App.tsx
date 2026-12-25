@@ -42,7 +42,7 @@ function Shell({ start }: { start: Tab }) {
   }, [tab]);
 
   const pause = (a: AppInfo) => {
-    if (a.device === "phone" && !s.rules.pausePhone) setAsking(a);
+    if (a.device === "phone" && !s.rules.pausePhone && !s.underpass) setAsking(a);
     else data.setPaused(a.id, true);
   };
 

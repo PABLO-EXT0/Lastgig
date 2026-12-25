@@ -24,6 +24,7 @@ import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
 import com.lastgig.android.block.Blocker
+import com.lastgig.android.block.UnderpassBlocker
 import com.lastgig.android.block.VpnBlocker
 import com.lastgig.android.block.isSystem
 import org.json.JSONArray
@@ -59,6 +60,8 @@ class InstallArgs {
 class PauseArgs {
     var apps: Array<String> = emptyArray()
     var replaceOtherVpn: Boolean = false
+    /** The page skipped the VPN slot question, so the slot must not be taken. */
+    var underpassOnly: Boolean = false
 }
 
 /** The phone side of Lastgig. */
@@ -66,6 +69,7 @@ class PauseArgs {
 class LastgigPlugin(private val activity: Activity) : Plugin(activity) {
     private val usage = Usage(activity)
     private val blocker: Blocker = VpnBlocker
+    private val underpass = UnderpassBlocker
     private val update = AppUpdate(activity)
 
     /**
@@ -176,7 +180,7 @@ class LastgigPlugin(private val activity: Activity) : Plugin(activity) {
 
     @Command
     fun pauseStatus(invoke: Invoke) {
-        activity.runOnUiThread { resolvePause(invoke, null) }
+        activity.runOnUiThread { underpass.refresh(activity) { resolvePause(invoke, null) } }
     }
 
     /** Apps with a launcher icon, which are the ones that can be offered for pausing. */
@@ -211,23 +215,57 @@ class LastgigPlugin(private val activity: Activity) : Plugin(activity) {
             try {
                 val apps = args.apps.toSet() - activity.packageName
                 if (apps.isEmpty()) {
-                    blocker.unblock()
-                    resolvePause(invoke, "off")
+                    resumeEverything(invoke)
                 } else if (blocker.status().apps.isNotEmpty()) {
                     startPause(invoke, apps)
-                } else if (blocker.otherVpnActive(activity) && !args.replaceOtherVpn) {
-                    // Stop here: even asking Android for consent can drop the other VPN.
-                    resolvePause(invoke, "otherVpn")
                 } else {
-                    val consent = blocker.consentIntent(activity)
-                    if (consent == null) {
-                        startPause(invoke, apps)
-                    } else {
-                        startActivityForResult(invoke, consent, "vpnConsent")
+                    val wasThroughUnderpass = underpass.status().apps.isNotEmpty()
+                    underpass.refresh(activity) {
+                        try {
+                            when {
+                                underpass.available -> pauseThroughUnderpass(invoke, apps)
+                                underpass.unconfirmed ->
+                                    invoke.reject("Underpass isn’t answering, so the pause can’t be changed. Try again.")
+                                // It ended under us: say so, don't take the VPN slot instead.
+                                wasThroughUnderpass -> resolvePause(invoke, "off")
+                                args.underpassOnly ->
+                                    invoke.reject("Underpass is not connected any more. Try again.")
+                                else -> pauseBySlot(invoke, apps, args.replaceOtherVpn)
+                            }
+                        } catch (e: Exception) {
+                            invoke.reject("${e.javaClass.simpleName}: ${e.message}")
+                        }
                     }
                 }
             } catch (e: Exception) {
                 invoke.reject("${e.javaClass.simpleName}: ${e.message}")
+            }
+        }
+    }
+
+    private fun pauseBySlot(invoke: Invoke, apps: Set<String>, replaceOtherVpn: Boolean) {
+        if (blocker.otherVpnActive(activity) && !replaceOtherVpn) {
+            // Stop here: even asking Android for consent can drop the other VPN.
+            resolvePause(invoke, "otherVpn")
+            return
+        }
+        val consent = blocker.consentIntent(activity)
+        if (consent == null) {
+            startPause(invoke, apps)
+        } else {
+            startActivityForResult(invoke, consent, "vpnConsent")
+        }
+    }
+
+    private fun pauseThroughUnderpass(invoke: Invoke, apps: Set<String>) {
+        // Our own VPN pause cannot be up while Underpass is; this clears its old ending.
+        blocker.unblock()
+        underpass.block(activity, apps) { error ->
+            if (error == null) {
+                resolvePause(invoke, "on")
+                askToNotify()
+            } else {
+                invoke.reject(error)
             }
         }
     }
@@ -244,13 +282,18 @@ class LastgigPlugin(private val activity: Activity) : Plugin(activity) {
 
     @Command
     fun resumeAll(invoke: Invoke) {
-        activity.runOnUiThread {
-            blocker.unblock()
-            resolvePause(invoke, "off")
+        activity.runOnUiThread { resumeEverything(invoke) }
+    }
+
+    private fun resumeEverything(invoke: Invoke) {
+        blocker.unblock()
+        underpass.resume { error ->
+            if (error == null) resolvePause(invoke, "off") else invoke.reject(error)
         }
     }
 
     private fun startPause(invoke: Invoke, apps: Set<String>) {
+        underpass.forget()
         blocker.block(activity, apps) { error ->
             if (error == null) {
                 resolvePause(invoke, "on")
@@ -262,12 +305,17 @@ class LastgigPlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     private fun resolvePause(invoke: Invoke, outcome: String?) {
-        val status = blocker.status()
+        val slot = blocker.status()
+        val tunnel = underpass.status()
+        val through = tunnel.apps.isNotEmpty()
+        val paused = if (through) tunnel.apps else slot.apps
         val result = JSObject()
-        result.put("outcome", outcome ?: if (status.apps.isEmpty()) "off" else "on")
-        result.put("paused", JSONArray(status.apps))
-        result.put("otherVpn", blocker.otherVpnActive(activity))
-        status.endedBy?.let { result.put("endedBy", it) }
+        result.put("outcome", outcome ?: if (paused.isEmpty()) "off" else "on")
+        result.put("paused", JSONArray(paused))
+        result.put("underpass", through || underpass.available)
+        result.put("unconfirmed", through && underpass.unconfirmed)
+        result.put("otherVpn", !(through || underpass.available) && blocker.otherVpnActive(activity))
+        if (paused.isEmpty()) (slot.endedBy ?: tunnel.endedBy)?.let { result.put("endedBy", it) }
         invoke.resolve(result)
     }
 

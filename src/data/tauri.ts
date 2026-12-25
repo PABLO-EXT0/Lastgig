@@ -82,17 +82,25 @@ export interface View {
   app_path?: string | null;
 }
 
+const UNDERPASS = "space.vortexmc.underpass";
+
 /** The Android plugin's answer about pausing. */
 interface PauseStatus {
   outcome: "on" | "off" | "otherVpn" | "denied";
   paused: string[];
   otherVpn: boolean;
-  endedBy?: "revoked" | "destroyed" | "failed";
+  /** The Underpass VPN app is connected, so pausing goes through it. */
+  underpass?: boolean;
+  endedBy?: "revoked" | "destroyed" | "failed" | "underpass" | "resumed";
+  /** Underpass did not say whether the apps in [paused] are still paused. */
+  unconfirmed?: boolean;
 }
 
 /** The phone side of pausing, as far as the screens need it. */
 export interface PhoneState {
   paused: string[];
+  underpass?: boolean;
+  unconfirmed?: boolean;
   /** Apps with a launcher icon, which are the ones offered. */
   pausable: { package: string; label: string }[];
 }
@@ -211,6 +219,8 @@ export function toSnapshot(v: View, link: PairedState, needsPermission = false, 
     if (device !== v.role) return { paused: false, pausable: false };
     if (device === "phone") {
       const paused = phone.paused.includes(app_id);
+      // Underpass never cuts itself off.
+      if (phone.underpass && app_id === UNDERPASS) return { paused: false, pausable: false, note: "Your VPN, so it stays online" };
       return { paused, pausable: paused || pausable.has(app_id) };
     }
     if (v.essential?.includes(app_id)) return { paused: false, pausable: false, note: "Part of the system, so it stays online" };
@@ -264,9 +274,12 @@ export function toSnapshot(v: View, link: PairedState, needsPermission = false, 
     check: toCheck(v.check),
     notices: (v.notices ?? []).map((n) => toNotice(n, helper, v.essential)),
     helper: help,
-    pauseNote: v.role === "pc" && !canPause
-      ? (helper?.pause_error ? `Nothing can be paused on this PC: ${helper.pause_error}` : "Without the helper nothing is paused. Setup says how to get it running.")
-      : undefined,
+    underpass: v.role === "phone" && !!phone.underpass,
+    pauseNote: v.role === "phone"
+      ? (phone.underpass ? "Pausing goes through Underpass, so your VPN stays on." : undefined)
+      : !canPause
+        ? (helper?.pause_error ? `Nothing can be paused on this PC: ${helper.pause_error}` : "Without the helper nothing is paused. Setup says how to get it running.")
+        : undefined,
     link,
   };
   const meter = v.overview.meter;
@@ -361,19 +374,29 @@ export function createAppData(invoke: Invoke = tauriInvoke, scanCodes = scanner)
   function withPhoneNotices(s: Snapshot): Snapshot {
     const notices = [...(s.notices ?? [])];
     if (failure) notices.push({ id: "failure", text: failure, actions: [{ label: "Got it", act: "dismiss" }] });
+    if (phone.unconfirmed)
+      notices.push({
+        id: "unconfirmed",
+        text: "Underpass isn’t answering, so it can’t be confirmed whether apps are still paused. Trying again.",
+        actions: [],
+      });
     if (endedBy && !dismissedEnd)
       notices.push({
         id: "ended",
         text: endedBy === "revoked"
           ? "Pausing on this phone ended: another VPN took over, or this one was switched off. Every app has its internet back."
-          : "Pausing on this phone stopped. Every app has its internet back.",
+          : endedBy === "resumed"
+            ? "The pause was ended in Underpass. Every app has its internet back."
+          : endedBy === "underpass"
+            ? "Underpass disconnected or stopped, so pausing ended. Every app has its internet back."
+            : "Pausing on this phone stopped. Every app has its internet back.",
         actions: [{ label: "Got it", act: "dismiss" }],
       });
     const rest = restToPause(s);
     if (rest.length && !dismissedRest)
       notices.push({
         id: "rest",
-        text: `${s.reading!.leftGb.toFixed(1)} GB left. Pause ${rest.length} app${rest.length > 1 ? "s" : ""} you haven’t chosen to keep?${s.rules.pausePhone ? "" : " This uses Android’s one VPN slot."}`,
+        text: `${s.reading!.leftGb.toFixed(1)} GB left. Pause ${rest.length} app${rest.length > 1 ? "s" : ""} you haven’t chosen to keep?${s.rules.pausePhone || s.underpass ? "" : " This uses Android’s one VPN slot."}`,
         actions: [{ label: "Pause them", act: "pause-rest" }, { label: "Not now", act: "dismiss" }],
       });
     return { ...s, notices, askVpn: !!vpnAsk };
@@ -401,7 +424,7 @@ export function createAppData(invoke: Invoke = tauriInvoke, scanCodes = scanner)
   };
 
   function took(status: PauseStatus) {
-    phone = { ...phone, paused: status.paused };
+    phone = { ...phone, paused: status.paused, underpass: status.underpass, unconfirmed: status.unconfirmed };
     if (status.endedBy !== endedBy) dismissedEnd = false;
     endedBy = status.endedBy;
   }
@@ -523,7 +546,9 @@ export function createAppData(invoke: Invoke = tauriInvoke, scanCodes = scanner)
   /** Phone only, and only ever from something the person tapped. */
   async function pausePhone(apps: string[], replaceOtherVpn = false) {
     try {
-      const status = await invoke<PauseStatus>(`${ANDROID}set_paused`, { apps, replaceOtherVpn });
+      // Never agreed to give up the VPN slot: then only Underpass may do the pausing.
+      const underpassOnly = !!phone.underpass && !view?.rules.phone_pausing;
+      const status = await invoke<PauseStatus>(`${ANDROID}set_paused`, { apps, replaceOtherVpn, underpassOnly });
       vpnAsk = status.outcome === "otherVpn" ? apps : null;
       if (status.outcome === "denied") failure = "Nothing was paused: Android wasn’t allowed to start the VPN.";
       took(status);
@@ -600,7 +625,8 @@ export function createAppData(invoke: Invoke = tauriInvoke, scanCodes = scanner)
         const apps = [...new Set([...phone.paused, ...restToPause(current)])];
         dismissedRest = true;
         publish();
-        void allowPhonePausing().then(() => pausePhone(apps));
+        // Through Underpass no VPN slot is taken, so there is nothing to agree to.
+        void (phone.underpass ? Promise.resolve() : allowPhonePausing()).then(() => pausePhone(apps));
         return;
       }
       if (notice === "failure") failure = "";
