@@ -10,12 +10,12 @@ def find(words):
         if any(w in (n.get("text", ""), n.get("content-desc", "")) for w in words):
             x1, y1, x2, y2 = map(int, re.findall(r"\d+", n.get("bounds")))
             if y2 - y1 > 4: return (x1 + x2) // 2, (y1 + y2) // 2
-def tap(word, swipes=12):
+def tap(word, swipes=30):
     for i in range(swipes):
         at = find([word])
         if at:
             adb("shell", "input", "tap", *map(str, at)); time.sleep(3); return
-        adb("shell", "input", "swipe", "500", "1500", "500", "800", "300"); time.sleep(2)
+        adb("shell", "input", "swipe", "540", "1600", "540", "1200", "600"); time.sleep(2)
     print([n.get("text") for n in nodes() if n.get("text")])
     sys.exit(f"'{word}' is not on the screen")
 def shot(name):
