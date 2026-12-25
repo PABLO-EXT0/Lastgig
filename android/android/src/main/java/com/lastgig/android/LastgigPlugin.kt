@@ -224,6 +224,8 @@ class LastgigPlugin(private val activity: Activity) : Plugin(activity) {
                         try {
                             when {
                                 underpass.available -> pauseThroughUnderpass(invoke, apps)
+                                underpass.unconfirmed ->
+                                    invoke.reject("Underpass isn’t answering, so the pause can’t be changed. Try again.")
                                 // It ended under us: say so, don't take the VPN slot instead.
                                 wasThroughUnderpass -> resolvePause(invoke, "off")
                                 args.underpassOnly ->
@@ -311,6 +313,7 @@ class LastgigPlugin(private val activity: Activity) : Plugin(activity) {
         result.put("outcome", outcome ?: if (paused.isEmpty()) "off" else "on")
         result.put("paused", JSONArray(paused))
         result.put("underpass", through || underpass.available)
+        result.put("unconfirmed", through && underpass.unconfirmed)
         result.put("otherVpn", !(through || underpass.available) && blocker.otherVpnActive(activity))
         if (paused.isEmpty()) (slot.endedBy ?: tunnel.endedBy)?.let { result.put("endedBy", it) }
         invoke.resolve(result)

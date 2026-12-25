@@ -42,6 +42,7 @@ class UnderpassPauseService : Service() {
             update()
         } catch (e: Exception) {
             UnderpassBlocker.lost("failed")
+            shutDown()
             return START_NOT_STICKY
         }
         if (intent?.action == RESUME_ALL) {
@@ -94,8 +95,14 @@ class UnderpassPauseService : Service() {
         )
         val builder = NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_media_pause)
-            .setContentTitle(if (count == 1) "1 app paused" else "$count apps paused")
-            .setContentText("Paused through Underpass.")
+            .setContentTitle(
+                if (UnderpassBlocker.unconfirmed) "Can’t confirm the pause"
+                else if (count == 1) "1 app paused" else "$count apps paused",
+            )
+            .setContentText(
+                if (UnderpassBlocker.unconfirmed) "Underpass isn’t answering. Apps may still be paused. Trying again."
+                else "Paused through Underpass.",
+            )
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .addAction(0, "Resume all", resume)

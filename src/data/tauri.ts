@@ -91,13 +91,16 @@ interface PauseStatus {
   otherVpn: boolean;
   /** The Underpass VPN app is connected, so pausing goes through it. */
   underpass?: boolean;
-  endedBy?: "revoked" | "destroyed" | "failed" | "underpass";
+  endedBy?: "revoked" | "destroyed" | "failed" | "underpass" | "resumed";
+  /** Underpass did not say whether the apps in [paused] are still paused. */
+  unconfirmed?: boolean;
 }
 
 /** The phone side of pausing, as far as the screens need it. */
 export interface PhoneState {
   paused: string[];
   underpass?: boolean;
+  unconfirmed?: boolean;
   /** Apps with a launcher icon, which are the ones offered. */
   pausable: { package: string; label: string }[];
 }
@@ -371,11 +374,19 @@ export function createAppData(invoke: Invoke = tauriInvoke, scanCodes = scanner)
   function withPhoneNotices(s: Snapshot): Snapshot {
     const notices = [...(s.notices ?? [])];
     if (failure) notices.push({ id: "failure", text: failure, actions: [{ label: "Got it", act: "dismiss" }] });
+    if (phone.unconfirmed)
+      notices.push({
+        id: "unconfirmed",
+        text: "Underpass isn’t answering, so it can’t be confirmed whether apps are still paused. Trying again.",
+        actions: [],
+      });
     if (endedBy && !dismissedEnd)
       notices.push({
         id: "ended",
         text: endedBy === "revoked"
           ? "Pausing on this phone ended: another VPN took over, or this one was switched off. Every app has its internet back."
+          : endedBy === "resumed"
+            ? "The pause was ended in Underpass. Every app has its internet back."
           : endedBy === "underpass"
             ? "Underpass disconnected or stopped, so pausing ended. Every app has its internet back."
             : "Pausing on this phone stopped. Every app has its internet back.",
@@ -413,7 +424,7 @@ export function createAppData(invoke: Invoke = tauriInvoke, scanCodes = scanner)
   };
 
   function took(status: PauseStatus) {
-    phone = { ...phone, paused: status.paused, underpass: status.underpass };
+    phone = { ...phone, paused: status.paused, underpass: status.underpass, unconfirmed: status.unconfirmed };
     if (status.endedBy !== endedBy) dismissedEnd = false;
     endedBy = status.endedBy;
   }

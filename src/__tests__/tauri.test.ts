@@ -158,6 +158,18 @@ test("with Underpass connected, pausing asks nothing and an ending is never show
   expect(app()?.paused ?? false).toBe(false);
   expect(data.snapshot().pauseNote).toBeUndefined();
   again();
+
+  status = { outcome: "on", paused: ["com.example"], otherVpn: false, underpass: true, unconfirmed: true };
+  const unsure = data.subscribe(() => {});
+  await vi.waitFor(() => expect(data.snapshot().notices?.some((n) => n.id === "unconfirmed")).toBe(true));
+  expect(app()?.paused).toBe(true);
+  unsure();
+
+  status = { outcome: "off", paused: [], otherVpn: false, underpass: true, endedBy: "resumed" };
+  const resumed = data.subscribe(() => {});
+  await vi.waitFor(() => expect(data.snapshot().notices?.some((n) => n.text.startsWith("The pause was ended in Underpass"))).toBe(true));
+  expect(data.snapshot().notices?.some((n) => n.id === "unconfirmed")).toBe(false);
+  resumed();
   vi.unstubAllGlobals();
 });
 

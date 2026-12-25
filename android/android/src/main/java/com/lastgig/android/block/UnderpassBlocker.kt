@@ -19,7 +19,11 @@ private const val AUTHORITY = "$PACKAGE.pause"
 /** SHA-256 of the only signing certificate Underpass is trusted with. */
 private const val CERTIFICATE = "c2c31d96e1a6df19a58a2f07fa6a1c318102c1c4f0dd97c963acf905b68d1f76"
 
-private const val ANSWER_LIMIT_MS = 5_000L
+private const val STATUS_LIMIT_MS = 5_000L
+
+/** Underpass itself gives a change 20 s. */
+private const val CHANGE_LIMIT_MS = 25_000L
+private const val RETRY_MS = 5_000L
 
 /**
  * Blocking by asking the Underpass VPN app, which already holds Android's VPN
@@ -35,17 +39,33 @@ object UnderpassBlocker : Blocker {
     var available = false
         private set
 
+    /** True when [status] lists apps but Underpass did not say whether they are still paused. */
+    var unconfirmed = false
+        private set
+
     private var applied: List<String> = emptyList()
     private var endedBy: String? = null
     private var context: Context? = null
 
-    /** Goes up with every change asked for, so an older status answer is ignored. */
+    /** A resume is owed until Underpass acknowledges it. */
+    private var releasing = false
+
+    /** What [endedBy] becomes once it does. Null when the user asked. */
+    private var releaseReason: String? = null
+
+    /** Goes up with every change asked for, so an older answer is ignored. */
     private var turn = 0
 
     /** Underpass lifts the pause when the process that owns this dies. */
     private val token = Binder()
     private val calls = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
+
+    /** While the service runs it does the asking again; without it, this does. */
+    private val retry = Runnable {
+        val context = context
+        if (service == null && context != null && (releasing || unconfirmed)) refresh(context) {}
+    }
 
     private sealed class Answer {
         class Reply(val connected: Boolean, val apps: List<String>, val error: String?) : Answer()
@@ -66,19 +86,45 @@ object UnderpassBlocker : Blocker {
     /** Finds out what is true now, then calls [done]. */
     fun refresh(context: Context, done: () -> Unit) {
         this.context = context.applicationContext
+        if (releasing) {
+            release { done() }
+            return
+        }
         val asked = turn
         call("status") { answer ->
             val reply = answer as? Answer.Reply
             available = reply != null && reply.error == null && reply.connected
-            if (asked == turn && applied.isNotEmpty()) {
-                if (available && reply!!.apps.isNotEmpty()) {
+            when {
+                asked != turn -> done()
+                answer is Answer.Gone -> {
+                    ended("underpass")
+                    done()
+                }
+                reply == null || reply.error != null -> {
+                    unsure()
+                    done()
+                }
+                reply.apps.isNotEmpty() -> {
+                    // Also when we thought none were paused: they are, so say so.
                     applied = reply.apps.sorted()
-                    service?.update()
-                } else {
-                    lost("underpass")
+                    unconfirmed = false
+                    endedBy = null
+                    if (keepService() != null) lost("failed")
+                    done()
+                }
+                applied.isEmpty() -> done()
+                reply.connected -> {
+                    // Still connected and blocking nothing: the user resumed there.
+                    ended("resumed")
+                    done()
+                }
+                else -> {
+                    // It may still hold the list for when it is back, so take that away.
+                    releasing = true
+                    releaseReason = "underpass"
+                    release { done() }
                 }
             }
-            done()
         }
     }
 
@@ -88,35 +134,44 @@ object UnderpassBlocker : Blocker {
             return
         }
         this.context = context.applicationContext
-        turn++
+        val asked = ++turn
+        releasing = false
         call("pause", apps) { answer ->
             val reply = answer as? Answer.Reply
+            if (answer is Answer.Gone) {
+                ended("underpass")
+                done("Underpass is not connected")
+                return@call
+            }
             if (reply == null || reply.error != null || !reply.connected) {
-                // It may have taken the list all the same, so take it back.
-                lost("underpass")
-                done(reply?.error ?: (answer as? Answer.Silent)?.why ?: "Underpass is not connected")
+                val why = reply?.error ?: (answer as? Answer.Silent)?.why ?: "Underpass is not connected"
+                if (asked == turn) {
+                    // It may have taken the list all the same, so take it back.
+                    releaseReason = if (applied.isEmpty()) null else "failed"
+                    releasing = true
+                    applied = (applied + apps).distinct().sorted()
+                    unconfirmed = true
+                    keepService()
+                    release {}
+                }
+                done(why)
                 return@call
             }
             applied = reply.apps.sorted()
+            unconfirmed = false
             endedBy = null
             if (applied.isEmpty()) {
                 service?.shutDown()
                 done("None of the chosen apps can be paused")
                 return@call
             }
-            try {
-                val running = service
-                if (running != null) {
-                    running.update()
-                } else {
-                    val app = context.applicationContext
-                    ContextCompat.startForegroundService(app, Intent(app, UnderpassPauseService::class.java))
-                }
+            val failed = keepService()
+            if (failed == null) {
                 done(null)
-            } catch (e: Exception) {
+            } else {
                 // Without the service Android could kill us and lift the pause unseen.
                 lost("failed")
-                done("${e.javaClass.simpleName}: ${e.message}")
+                done("${failed.javaClass.simpleName}: ${failed.message}")
             }
         }
     }
@@ -130,31 +185,76 @@ object UnderpassBlocker : Blocker {
             done(null)
             return
         }
-        call("resume") { answer ->
-            val failed = answer is Answer.Silent || (answer as? Answer.Reply)?.error != null
-            if (failed && applied.isNotEmpty()) {
-                done("Underpass did not answer, so the apps may still be paused")
-            } else {
-                applied = emptyList()
-                endedBy = null
-                service?.shutDown()
-                done(null)
-            }
-        }
+        releasing = true
+        releaseReason = null
+        release(done)
     }
 
     /** Another way of pausing has taken over, so an old ending is no longer news. */
     fun forget() {
         endedBy = null
+        releaseReason = null
     }
 
-    /** The pause ended without the user asking. */
+    /** We can't keep the pause up, so it is lifted. */
     internal fun lost(by: String) {
         turn++
+        releasing = true
+        releaseReason = if (applied.isEmpty()) null else by
+        release {}
+    }
+
+    /** Asks Underpass to resume. Nothing is called resumed until it says so. */
+    private fun release(done: (String?) -> Unit) {
+        val asked = turn
+        call("resume") { answer ->
+            val reply = answer as? Answer.Reply
+            // Apps it still lists are paused, also if we thought none were.
+            if (asked == turn && reply != null && reply.apps.isNotEmpty()) applied = reply.apps.sorted()
+            val ok = answer is Answer.Gone || (reply != null && reply.error == null && reply.apps.isEmpty())
+            available = reply != null && reply.error == null && reply.connected
+            if (asked == turn) {
+                if (ok || applied.isEmpty()) {
+                    ended(releaseReason)
+                } else {
+                    unsure()
+                }
+            }
+            done(if (ok || applied.isEmpty()) null else "Underpass did not confirm, so the apps may still be paused")
+        }
+    }
+
+    /** Nothing is paused through Underpass any more, and that is known. */
+    private fun ended(by: String?) {
         if (applied.isNotEmpty()) endedBy = by
         applied = emptyList()
-        call("resume") {}
+        releasing = false
+        unconfirmed = false
+        main.removeCallbacks(retry)
         service?.shutDown()
+    }
+
+    /** No usable answer: keep what we had, say it can't be confirmed, and ask again. */
+    private fun unsure() {
+        if (applied.isEmpty()) return
+        unconfirmed = true
+        service?.let { runCatching { it.update() } }
+        main.removeCallbacks(retry)
+        main.postDelayed(retry, RETRY_MS)
+    }
+
+    /** Starts or updates the notification that keeps us alive. Null, or why it couldn't. */
+    private fun keepService(): Exception? = try {
+        val running = service
+        if (running != null) {
+            running.update()
+        } else {
+            val app = context!!
+            ContextCompat.startForegroundService(app, Intent(app, UnderpassPauseService::class.java))
+        }
+        null
+    } catch (e: Exception) {
+        e
     }
 
     private fun call(method: String, apps: Set<String>? = null, done: (Answer) -> Unit) {
@@ -166,8 +266,10 @@ object UnderpassBlocker : Blocker {
             done(value)
         }
         val tooSlow = Runnable { answer(Answer.Silent("Underpass did not answer")) }
-        main.postDelayed(tooSlow, ANSWER_LIMIT_MS)
+        val limit = if (method == "status") STATUS_LIMIT_MS else CHANGE_LIMIT_MS
         calls.execute {
+            // Counted from here: waiting behind an earlier call is not Underpass being silent.
+            main.postDelayed(tooSlow, limit)
             val value = ask(context, method, apps)
             main.post {
                 main.removeCallbacks(tooSlow)
