@@ -1,0 +1,53 @@
+name: Temporary scan check
+on:
+  push:
+    branches: [claude/project-thread-ka2szi]
+permissions:
+  contents: read
+jobs:
+  scan:
+    name: scan (${{ matrix.build }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        build: [before, after]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 17 }
+      - run: |
+          SDKMANAGER=$(find "${ANDROID_HOME}/cmdline-tools" -name sdkmanager -type f | sort -V | tail -n 1)
+          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          "$SDKMANAGER" "ndk;27.2.12479018" "platforms;android-36" "build-tools;36.0.0"
+          echo "NDK_HOME=${ANDROID_HOME}/ndk/27.2.12479018" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: x86_64-linux-android }
+      - uses: Swatinem/rust-cache@v2
+      - if: matrix.build == 'before'
+        run: sed -i '/consumerProguardFiles/d' android/android/build.gradle.kts
+      - run: |
+          npm ci
+          npx tauri android init --ci
+          npx tauri android build --apk --target x86_64
+          APK=$(find src-tauri/gen/android/app/build/outputs/apk -type f -name '*-release*.apk' | head -n 1)
+          keytool -genkeypair -keystore k.jks -storepass android -keypass android -alias k -keyalg RSA -validity 2 -dname CN=tmp
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" sign --ks k.jks --ks-pass pass:android --out scan.apk "$APK"
+          scripts/check-apk.sh scan.apk || echo "check-apk refused this build"
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back emulated
+          disable-animations: true
+          script: python3 .github/tmp/scan.py scan.apk
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "scan-${{ matrix.build }}", path: "*.png", retention-days: 3 }
