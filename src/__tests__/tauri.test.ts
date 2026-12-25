@@ -121,6 +121,46 @@ test("the phone never pauses or drops a VPN without a tap", async () => {
   vi.unstubAllGlobals();
 });
 
+test("with Underpass connected, pausing asks nothing and an ending is never shown as a pause", async () => {
+  vi.stubGlobal("document", { addEventListener() {}, removeEventListener() {}, visibilityState: "visible", body: { classList: { toggle() {} } } });
+  const calls: [string, Record<string, unknown> | undefined][] = [];
+  const base = view({ role: "phone", system: "android" });
+  base.rules = { ...base.rules, phone_pausing: false };
+  let status: Record<string, unknown> = { outcome: "off", paused: [], otherVpn: false, underpass: true };
+  const invoke = async <T>(command: string, args?: Record<string, unknown>): Promise<T> => {
+    calls.push([command, args]);
+    if (command.endsWith("set_paused")) status = { outcome: "on", paused: ["com.example"], otherVpn: false, underpass: true };
+    const answers: Record<string, unknown> = {
+      view: base,
+      "plugin:lastgig-android|usage_access": { granted: true, device: "Phone" },
+      "plugin:lastgig-android|snapshot": { wifi: [] },
+      "plugin:lastgig-android|pausable_apps": { apps: [{ package: "com.example", label: "Example" }] },
+      "plugin:lastgig-android|pause_status": status,
+      "plugin:lastgig-android|set_paused": status,
+    };
+    return answers[command] as T;
+  };
+  const data = createAppData(invoke);
+  const stop = data.subscribe(() => {});
+  await vi.waitFor(() => expect(data.snapshot().underpass).toBe(true));
+  expect(data.snapshot().pauseNote).toContain("through Underpass");
+  data.setPaused("phone:com.example", true);
+  const app = () => data.snapshot().apps.find((a) => a.id === "phone:com.example");
+  await vi.waitFor(() => expect(app()?.paused).toBe(true));
+  // The VPN slot was never agreed to, so the phone side is told not to take it.
+  expect(calls.find(([c]) => c.endsWith("set_paused"))?.[1]).toMatchObject({ underpassOnly: true });
+  expect(data.snapshot().askVpn).toBe(false);
+  stop();
+
+  status = { outcome: "off", paused: [], otherVpn: false, underpass: false, endedBy: "underpass" };
+  const again = data.subscribe(() => {});
+  await vi.waitFor(() => expect(data.snapshot().notices?.some((n) => n.id === "ended" && n.text.includes("Underpass"))).toBe(true));
+  expect(app()?.paused ?? false).toBe(false);
+  expect(data.snapshot().pauseNote).toBeUndefined();
+  again();
+  vi.unstubAllGlobals();
+});
+
 test("the check never says it was the same file", () => {
   const paired = { ...link, devices: [{ key: "ab", name: "Phone" }] };
   const s = toSnapshot(view({ check: { phase: "done", local_bytes: 4e9, leak_bytes: 0, leaks: [], complete: true } }), paired);

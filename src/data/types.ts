@@ -160,6 +160,8 @@ export type Snapshot = Measuring & {
   stopped?: string;
   /** Why nothing here can be paused. */
   pauseNote?: string;
+  /** Phone: pausing goes through the Underpass VPN, so no VPN slot is taken. */
+  underpass?: boolean;
   helper?: HelperHelp;
   /** Another VPN is on; pausing waits for the person to agree to drop it. */
   askVpn?: boolean;

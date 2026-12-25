@@ -6,6 +6,8 @@
     <!-- Pausing apps: a VPN service that stays up only while something is paused. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED" />
+    <!-- Pausing through Underpass: keeps the process that holds the pause alive. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Granted by the user under Settings > Usage access, never by a prompt. -->
     <uses-permission
@@ -15,6 +17,8 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Lets the app name other apps that have a launcher icon. -->
     <queries>
+        <!-- The VPN app that can pause apps for us. -->
+        <package android:name="space.vortexmc.underpass" />
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
@@ -46,6 +50,14 @@
             <meta-data
                 android:name="android.net.VpnService.SUPPORTS_ALWAYS_ON"
                 android:value="false" />
+        </service>
+        <service
+            android:name="com.lastgig.android.block.UnderpassPauseService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Holds a pause of other apps that the Underpass VPN app applies" />
         </service>
     </application>
 </manifest>
