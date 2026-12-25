@@ -31,11 +31,13 @@ use lastgig_helper_proto::{
     NotPaused, Record, Status, SOCKET_PATH,
 };
 
-use crate::{Monitor, Pauser};
+use crate::{Monitor, Pauser, Tunnel};
 
 const INTERVAL: Duration = Duration::from_millis(200);
 const RETRY: Duration = Duration::from_secs(5);
 const HOUSEKEEPING: Duration = Duration::from_secs(5);
+/// There while the Underpass VPN is on.
+const TUNNEL: &str = "/sys/class/net/underpass0";
 
 pub struct Config {
     /// The one user who may connect.
@@ -216,6 +218,9 @@ struct System {
     pause_error: Option<String>,
     /// What is asked for while nothing can be paused.
     wanted: BTreeSet<String>,
+    tunnel: Tunnel,
+    /// The clock the tunnel's waiting times are measured on.
+    started: Option<Instant>,
 }
 
 impl System {
@@ -268,7 +273,16 @@ impl Backend for System {
             return Vec::new();
         };
         match monitor.next_batch(INTERVAL) {
-            Ok(records) => records
+            Ok(records) => self
+                .tunnel
+                .apply(
+                    self.started
+                        .get_or_insert_with(Instant::now)
+                        .elapsed()
+                        .as_millis() as u64,
+                    Path::new(TUNNEL).exists(),
+                    records,
+                )
                 .into_iter()
                 .map(|r| Record {
                     unix_ms: r.unix_ms as i64,
