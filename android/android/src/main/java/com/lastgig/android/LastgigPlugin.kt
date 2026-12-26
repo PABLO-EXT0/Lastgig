@@ -1,5 +1,12 @@
 package com.lastgig.android
 
+import android.view.Gravity
+import android.graphics.drawable.LayerDrawable
+import android.graphics.drawable.ColorDrawable
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.ViewCompat
+import androidx.core.graphics.Insets
+import android.view.View
 import android.Manifest
 import android.app.Activity
 import android.content.ClipData
@@ -72,12 +79,37 @@ class LastgigPlugin(private val activity: Activity) : Plugin(activity) {
     private val underpass = UnderpassBlocker
     private val update = AppUpdate(activity)
 
+    // The app fits between the phone's bars. Drawn under them, the page could be
+    // dragged by the height of a bar, with a side bar showing.
+    private fun fitScreen(webView: WebView) {
+        webView.overScrollMode = View.OVER_SCROLL_NEVER
+        webView.isVerticalScrollBarEnabled = false
+        webView.isHorizontalScrollBarEnabled = false
+        webView.settings.setSupportZoom(false)
+        val content = activity.findViewById<View>(android.R.id.content)
+        // The app's colour behind the status bar, its tab bar's behind the navigation bar.
+        val bars = LayerDrawable(arrayOf(ColorDrawable(Color.parseColor("#0b2430")), ColorDrawable(Color.parseColor("#112d39"))))
+        bars.setLayerGravity(1, Gravity.BOTTOM or Gravity.FILL_HORIZONTAL)
+        content.background = bars
+        ViewCompat.setOnApplyWindowInsetsListener(content) { view, insets ->
+            val types = WindowInsetsCompat.Type.systemBars() or
+                WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime()
+            val edge = insets.getInsets(types)
+            view.setPadding(edge.left, edge.top, edge.right, edge.bottom)
+            bars.setLayerHeight(1, insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom)
+            // Zeroed, not consumed: the page must not leave room for the bars again.
+            WindowInsetsCompat.Builder(insets).setInsets(types, Insets.NONE).build()
+        }
+        content.requestApplyInsets()
+    }
+
     /**
      * The screen is dark whatever the phone's theme, so the system bars need light
      * icons. MainActivity's enableEdgeToEdge() picks them by the phone's theme.
      */
     override fun load(webView: WebView) {
         super.load(webView)
+        activity.runOnUiThread { fitScreen(webView) }
         activity.runOnUiThread {
             webView.setBackgroundColor(Color.parseColor("#0b2430"))
             val window = activity.window

@@ -167,3 +167,5 @@ body.scanning .app { visibility: hidden; }
 .scanner { position: fixed; inset: auto 16px 32px; display: grid; gap: 10px; text-align: center; color: #fff; font: 600 16px var(--f); text-shadow: 0 0 6px #000; }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+/* a touch screen: no side bars or edge stretch, so it behaves like an app */
+@media(pointer:coarse){*{scrollbar-width:none!important;overscroll-behavior:none!important;-webkit-touch-callout:none}::-webkit-scrollbar{display:none}}
